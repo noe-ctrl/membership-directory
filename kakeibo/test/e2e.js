@@ -761,6 +761,61 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     check('年計表・資産・予定・一覧入力: JSエラーなし', yp.errors.length === 0, yp.errors.join(' / '));
     await yp.context().close();
 
+    // ── 同期中の変更・バックアップの復元・保存できないとき ──
+    const rgas = await mock.start(8769);
+    const ra = await newPage(browser), rb = await newPage(browser);
+    const setSync = pg => pg.evaluate(() => { db.settings.sync = { url: 'http://127.0.0.1:8769/exec', key: 'testkey', auto: false, lastSyncAt: 0, lastResult: '', serverVersion: 0 }; saveDb(true); });
+    await setSync(ra); await setSync(rb);
+    await ra.evaluate(() => syncNow(true)); await wait(400);
+    // 通信が遅い間に入れた明細も、あとで送られる
+    await ra.route('**/exec', async r => { await wait(1200); await r.continue(); });
+    await ra.evaluate(() => { db.entries.push({ id: 'r1', date: todayStr(), type: 'expense', category: '食費', item: '', amount: 100, memo: '先に入力', account: '現金' }); saveDb(true); syncNow(true); });
+    await wait(300);
+    await ra.evaluate(() => { db.entries.push({ id: 'r2', date: todayStr(), type: 'expense', category: '食費', item: '', amount: 200, memo: '同期中に入力', account: '現金' }); db.entries.find(e => e.id === 'r1').memo = '同期中に修正'; saveDb(true); });
+    await wait(1500);
+    await ra.unroute('**/exec');
+    await ra.evaluate(() => syncNow(true)); await wait(500); // 次の同期（以前は通信中の変更を「送信済み」と記録して送らなかった）
+    await rb.evaluate(() => syncNow(true)); await wait(500);
+    const rbE = await rb.evaluate(() => db.entries.filter(e => e.id === 'r1' || e.id === 'r2').map(e => e.id + ':' + e.memo).sort().join(','));
+    check('同期の通信中に入れた・直した明細も他の端末に届く', rbE === 'r1:同期中に修正,r2:同期中に入力', rbE);
+    // バックアップを「置き換え」で復元しても、次の同期で取り消されない
+    const bkPath = path.join(TMP, 'restore-bk.json');
+    fs.writeFileSync(bkPath, await ra.evaluate(() => JSON.stringify(Object.assign({}, db, { settings: Object.assign({}, db.settings, { sync: { url: '', key: '', auto: true, lastSyncAt: 1, lastResult: '', serverVersion: 0 } }) }))));
+    await ra.evaluate(() => { db.entries = db.entries.filter(e => e.id !== 'r2'); saveDb(true); });
+    await ra.evaluate(() => syncNow(true)); await wait(500);
+    await openSettings(ra);
+    const [fcRb] = await Promise.all([ra.waitForEvent('filechooser'), ra.click('text=JSONバックアップを復元')]);
+    await fcRb.setFiles(bkPath); await wait(300);
+    const rs1 = await ra.evaluate(() => ({ has: db.entries.some(e => e.id === 'r2'), url: db.settings.sync.url }));
+    await ra.evaluate(() => syncNow(true)); await wait(500);
+    await rb.evaluate(() => syncNow(true)); await wait(500);
+    const rs2 = await ra.evaluate(() => db.entries.some(e => e.id === 'r2')), rbHas = await rb.evaluate(() => db.entries.some(e => e.id === 'r2'));
+    check('置き換えの復元: 同期の設定はこの端末のまま', rs1.has && rs1.url === 'http://127.0.0.1:8769/exec', JSON.stringify(rs1));
+    check('置き換えの復元: 次の同期で取り消されず、他の端末にも戻る', rs2 && rbHas, JSON.stringify({ rs2, rbHas }));
+    // 「追加」の復元で同じ明細を二重にしない・口座の設定を持ってくる
+    const bk2 = path.join(TMP, 'merge-bk.json');
+    fs.writeFileSync(bk2, await ra.evaluate(() => JSON.stringify(Object.assign({}, db, { accounts: db.accounts.concat([{ id: 'acX', name: '旅行用カード', initial: 5000, card: true, closingDay: 20, payDay: 27, payOffset: 1, payAccount: '銀行口座', payFrom: todayStr().slice(0, 7) }]) }))));
+    await ra.evaluate(() => { db.entries.find(e => e.id === 'r1').amount = 999; saveDb(true); window.confirm = m => !/置き換える/.test(m); });
+    const [fcM] = await Promise.all([ra.waitForEvent('filechooser'), ra.click('text=JSONバックアップを復元')]);
+    await fcM.setFiles(bk2); await wait(300);
+    const mg = await ra.evaluate(() => ({ r1: db.entries.filter(e => e.id === 'r1').map(e => e.amount), acc: db.accounts.find(a => a.name === '旅行用カード') }));
+    check('追加の復元: 同じIDの明細を二重にしない', mg.r1.length === 1 && mg.r1[0] === 999, JSON.stringify(mg.r1));
+    check('追加の復元: 口座の初期残高・カードの設定も持ってくる', mg.acc && mg.acc.initial === 5000 && mg.acc.card && mg.acc.closingDay === 20, JSON.stringify(mg.acc));
+    // 保存容量がいっぱいで保存できないとき
+    const qp = await newPage(browser);
+    await qp.evaluate(() => {
+      let i = 0;
+      for (let size = 1 << 20; size >= 16; size = size >> 1) { while (true) { try { localStorage.setItem('kakeibo.fill' + i, 'x'.repeat(size)); i++; } catch (e) { break; } } }
+    });
+    await qp.evaluate(() => { window.alert = m => { window.__alert = m; }; });
+    await qp.fill('#in-amount', '777'); await qp.click('#save-btn'); await wait(300);
+    const q1 = await qp.evaluate(() => ({ alert: window.__alert || '', inDb: db.entries.some(e => e.amount === 777), toast: document.getElementById('toast').textContent, shown: document.getElementById('toast').classList.contains('show') }));
+    check('保存できないときは取り消して知らせる（「保存しました」を出さない）', /保存できませんでした/.test(q1.alert) && !q1.inDb && !(q1.shown && q1.toast.includes('保存しました')), JSON.stringify(q1));
+    await qp.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('kakeibo.fill')).forEach(k => localStorage.removeItem(k)));
+    check('同期・復元・保存失敗: JSエラーなし', ra.errors.length === 0 && rb.errors.length === 0 && qp.errors.length === 0, [...ra.errors, ...rb.errors, ...qp.errors].join(' / '));
+    await ra.context().close(); await rb.context().close(); await qp.context().close();
+    rgas.server.close();
+
     // ── データを失わないための案内 ──
     const ios = await newPage(browser, { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1' });
     await ios.evaluate(() => { db.entries.push({ id: 'io1', date: todayStr(), type: 'expense', category: '食費', item: '', amount: 100, memo: '', account: '' }); saveDb(true); renderBackupNote(); });

@@ -857,6 +857,8 @@ const DEFAULT_ACCOUNTS = [{ name: '現金', initial: 0 }, { name: '銀行口座'
 /* ─── 状態 ─────────────────────────────── */
 let pendingEnvelope = null; // 暗号化されたデータ（復号前）
 let db = loadDb();
+// 最後に保存できた内容（保存に失敗したとき、画面のデータをここまで戻す。暗号化の解除前は持たない）
+let lastSavedText = pendingEnvelope ? null : JSON.stringify(db);
 const ui = {
   view: 'input',
   scope: 'home',
@@ -908,7 +910,7 @@ function writeEncrypted(text, storageKey) {
     const env = await encryptJson(text, key, salt);
     localStorage.setItem(storageKey || STORAGE_KEY, JSON.stringify(env));
     return true;
-  }).catch(err => { console.error(err); toast('暗号化した保存に失敗しました'); return false; });
+  }).catch(err => { console.error(err); return false; });
   writeChain = p;
   return p;
 }
@@ -1083,15 +1085,23 @@ function sanitizeRule(r) {
   };
 }
 function safeId(v) { const s = String(v == null ? '' : v).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64); return s || uid(); }
+function saveFailed() {
+  saveFailed.at = Date.now(); // 直後の「保存しました」などの表示を出さない
+  if (lastSavedText) { try { db = normalizeDb(JSON.parse(lastSavedText)); } catch (e) {} }
+  alert('保存できませんでした。ブラウザの保存容量が上限に達している可能性があります。\n直前の操作は取り消しました。JSONバックアップを保存してから、古いデータを整理してください。');
+  setTimeout(() => { try { render(); } catch (e) {} }, 0);
+}
 function saveDb(noSync) {
   try {
-    if (pendingEnvelope) return; // 復号前の空データで暗号化済みデータを上書きしない
+    if (pendingEnvelope) return false; // 復号前の空データで暗号化済みデータを上書きしない
     const text = JSON.stringify(db);
-    if (db.settings.encrypt && encKey) writeEncrypted(text);
-    else { db.settings.encrypt = false; localStorage.setItem(STORAGE_KEY, text); }
+    if (db.settings.encrypt && encKey) writeEncrypted(text).then(ok => { if (ok) lastSavedText = text; else saveFailed(); });
+    else { db.settings.encrypt = false; localStorage.setItem(STORAGE_KEY, text); lastSavedText = text; }
     if (!noSync && typeof scheduleSync === 'function') scheduleSync();
+    return true;
   } catch (e) {
-    alert('保存に失敗しました。ブラウザの保存容量が上限に達している可能性があります。JSONバックアップを保存してから古いデータを整理してください。');
+    saveFailed();
+    return false;
   }
 }
 
@@ -1131,6 +1141,7 @@ function toFullKana(s) {
   });
 }
 function toast(msg, action) {
+  if (saveFailed.at && Date.now() - saveFailed.at < 1500) return; // 保存に失敗した直後は成功の表示を出さない
   const el = document.getElementById('toast');
   el.textContent = msg;
   if (action) {
@@ -3357,15 +3368,18 @@ function onRestoreFile(input) {
     const mode = db.entries.length
       ? (confirm('バックアップには' + n + '件の明細があります。\n\n「OK」= 現在のデータを置き換える\n「キャンセル」= 現在のデータに追加（重複はスキップ）') ? 'replace' : 'merge')
       : 'replace';
-    if (mode === 'replace') { const keepPin = db.settings.pin, keepEnc = db.settings.encrypt; db = normalizeDb(data); db.settings.pin = keepPin; db.settings.encrypt = keepEnc && !!encKey; }
+    // 同期の設定と同期済みの記録はこの端末のものを使う（バックアップの古い同期時刻に戻すと、次の同期で復元が取り消されるため）。
+    // 復元した内容はこの端末での変更として次の同期で送られ、他の端末にも反映される
+    if (mode === 'replace') { const keep = { pin: db.settings.pin, encrypt: db.settings.encrypt, sync: db.settings.sync, ocrMode: db.settings.ocrMode, ocrUrl: db.settings.ocrUrl, ocrKey: db.settings.ocrKey }; db = normalizeDb(data); Object.assign(db.settings, keep); db.settings.encrypt = keep.encrypt && !!encKey; }
     else {
       const inc = normalizeDb(data);
-      const existing = new Set(db.entries.map(dupKey));
+      const existing = new Set(db.entries.map(dupKey)), ids = new Set(db.entries.map(e => e.id));
       let added = 0;
-      inc.entries.forEach(e => { if (!existing.has(dupKey(e))) { db.entries.push(e); added++; } });
+      inc.entries.forEach(e => { if (!ids.has(e.id) && !existing.has(dupKey(e))) { db.entries.push(e); ids.add(e.id); added++; } });
       inc.categories.expense.forEach(c => { ensureCategory('expense', c.name); c.items.forEach(it => ensureCategory('expense', c.name, it)); });
       inc.categories.income.forEach(c => { ensureCategory('income', c.name); c.items.forEach(it => ensureCategory('income', c.name, it)); });
-      inc.accounts.forEach(a => ensureAccount(a.name));
+      inc.accounts.forEach(a => { if (!db.accounts.some(x => x.name === a.name)) db.accounts.push(db.accounts.some(x => x.id === a.id) ? Object.assign({}, a, { id: uid() }) : a); }); // 初期残高・カードの設定ごと
+      db.entries.forEach(e => { [e.account, e.toAccount].forEach(n => ensureAccount(n)); });
       for (const k in inc.diary) if (!db.diary[k]) db.diary[k] = inc.diary[k];
       const planIds = new Set(db.plans.map(p => p.id)); inc.plans.forEach(p => { if (!planIds.has(p.id)) db.plans.push(p); });
       const assetNames = new Set(db.assets.map(a => a.name)); inc.assets.forEach(a => { if (!assetNames.has(a.name)) db.assets.push(a); });
@@ -3605,7 +3619,7 @@ async function unlock() {
       const key = await deriveKey(pin, env.salt);
       const obj = await decryptJson(env, key);
       encKey = key; encSalt = env.salt; pendingEnvelope = null;
-      db = normalizeDb(obj); db.settings.encrypt = true;
+      db = normalizeDb(obj); db.settings.encrypt = true; lastSavedText = JSON.stringify(db);
       document.getElementById('lock').classList.remove('open'); hiddenAt = null;
       bootAfterLoad();
     } catch (e) {
@@ -4060,9 +4074,9 @@ async function syncNow(silent) {
   try {
     const snap = await loadSnap();
     const records = syncRecords();
-    const changed = records.filter(e => snap.entries[e.id] !== entryHash(e));
-    const current = new Set(records.map(e => e.id));
-    const deleted = Object.keys(snap.entries).filter(id => !current.has(id));
+    const before = new Map(records.map(e => [e.id, entryHash(e)])); // 送信時点の内容（通信中の変更と区別する）
+    const changed = records.filter(e => snap.entries[e.id] !== before.get(e.id));
+    const deleted = Object.keys(snap.entries).filter(id => !before.has(id));
     const hashes = metaHashes();
     const meta = {}; let metaChanged = false;
     META_SECTIONS.forEach(k => { if (hashes[k] !== snap.metaHashes[k]) { meta[k] = metaSection(k); metaChanged = true; } });
@@ -4072,8 +4086,14 @@ async function syncNow(silent) {
     const json = await res.json();
     if (!json.ok) throw new Error(json.error || '同期に失敗しました');
     const byId = new Map(db.entries.map(e => [e.id, e]));
+    // 通信中にこの端末で変えた・足した・消したもの（サーバーの内容で上書きせず、次の同期で送る）
+    const nowHash = new Map(syncRecords().map(e => [e.id, entryHash(e)]));
+    const editedDuring = id => nowHash.get(id) !== before.get(id);
+    const recvIds = new Set();
     let received = 0;
     (json.entries || []).forEach(se => {
+      if (!se || editedDuring(String(se.id))) return;
+      recvIds.add(String(se.id));
       if (se && se.type === 'diary') {
         const ds = String(se.date || ''), v = sanitizeDiaryDay({ w: se.item, t: se.memo, tp: se.store });
         if (String(se.id) === DIARY_PREFIX + ds && /^\d{4}-\d{2}-\d{2}$/.test(ds)) { if (v) db.diary[ds] = v; else delete db.diary[ds]; received++; }
@@ -4088,17 +4108,27 @@ async function syncNow(silent) {
       if (byId.has(e.id)) Object.assign(byId.get(e.id), e); else { db.entries.push(e); byId.set(e.id, e); }
       received++;
     });
-    const delSet = new Set(json.deleted || []);
+    const delSet = new Set((json.deleted || []).map(String).filter(id => !editedDuring(id)));
     if (delSet.size) {
       db.entries = db.entries.filter(e => !delSet.has(e.id));
       delSet.forEach(id => { id = String(id); if (id.startsWith(DIARY_PREFIX)) delete db.diary[id.slice(DIARY_PREFIX.length)]; });
       if ([...delSet].some(id => String(id).startsWith(PLAN_PREFIX))) db.plans = db.plans.filter(p => !delSet.has(p.id));
     }
     let metaReceived = false;
+    const recvMeta = new Set(), metaNow = metaHashes();
     if (json.meta && typeof json.meta === 'object') {
-      META_SECTIONS.forEach(k => { if (k in json.meta) { applyMetaSection(k, json.meta[k]); metaReceived = true; } });
+      // 通信中にこの端末で変えた設定は上書きしない（次の同期で送る）
+      META_SECTIONS.forEach(k => { if (k in json.meta && metaNow[k] === hashes[k]) { applyMetaSection(k, json.meta[k]); recvMeta.add(k); metaReceived = true; } });
       if (metaReceived) db.entries.forEach(e => { [e.account, e.toAccount].forEach(n => ensureAccount(n)); });
     }
+    // 同期済みの記録: 前回の記録に、送った内容・受け取った内容・消した分だけを反映する
+    // （通信中の変更は記録しないので次の同期で送られる。重複として消した分は記録に残るので次の同期で削除を送る）
+    const after = new Map(syncRecords().map(e => [e.id, entryHash(e)]));
+    const next = Object.assign({}, snap.entries);
+    changed.forEach(e => { next[e.id] = before.get(e.id); });
+    deleted.forEach(id => { delete next[id]; });
+    recvIds.forEach(id => { if (after.has(id)) next[id] = after.get(id); else delete next[id]; });
+    delSet.forEach(id => { delete next[id]; });
     dedupeGenerated();
     // sync.gs を新しい版に貼り替えた直後: 古い版では保存されなかった「使った人」とメンバー一覧を送り直す
     const prevVer = c.serverVersion || 0;
@@ -4107,10 +4137,15 @@ async function syncNow(silent) {
     const upgradedAssets = prevVer > 0 && prevVer < SYNC_VERSION_ASSETS && c.serverVersion >= SYNC_VERSION_ASSETS;
     c.lastSyncAt = Number(json.serverTime) || Date.now();
     c.lastResult = 'ok';
-    const mh = metaHashes(); if (upgraded) { delete mh.members; delete mh.goals; delete mh.companies; }
+    const metaAfter = metaHashes(), mh = {};
+    META_SECTIONS.forEach(k => { const h = recvMeta.has(k) ? metaAfter[k] : k in meta ? hashes[k] : snap.metaHashes[k]; if (h !== undefined) mh[k] = h; });
+    if (upgraded) { delete mh.members; delete mh.goals; delete mh.companies; db.entries.forEach(e => { if (e.person || e.biz) delete next[e.id]; }); }
     if (upgradedAssets) delete mh.assets; // 古い版の間に送っても保存されなかった資産・負債を送り直す
-    saveSnap({ entries: Object.fromEntries(syncRecords().filter(e => !(upgraded && (e.person || e.biz))).map(e => [e.id, entryHash(e)])), metaHashes: mh });
-    if (upgraded || upgradedAssets) syncPending = true;
+    saveSnap({ entries: next, metaHashes: mh });
+    // まだ送っていない変更があれば続けてもう一度同期する
+    const mhNow = metaHashes();
+    const finalRecs = syncRecords(), finalIds = new Set(finalRecs.map(e => e.id));
+    if (finalRecs.some(e => next[e.id] !== entryHash(e)) || Object.keys(next).some(id => !finalIds.has(id)) || META_SECTIONS.some(k => mh[k] !== mhNow[k])) syncPending = true;
     saveDb(true);
     if (received || delSet.size || metaReceived) { ui.month = ui.month || currentPeriod(); render(); }
     renderSyncStatus();
