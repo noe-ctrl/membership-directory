@@ -1,6 +1,8 @@
-/* オフライン用 Service Worker：ネットワーク優先、失敗時はキャッシュを返す */
-const CACHE = 'kakeibo-v15';
+/* オフライン用 Service Worker：ネットワーク優先。3秒たっても応答がなければキャッシュを返し（電波が弱いときに待たせない）、
+   届いた応答は次回のためにキャッシュしておく。つながらないときもキャッシュを返す */
+const CACHE = 'kakeibo-v16';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
+const TIMEOUT = 3000;
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
@@ -11,11 +13,18 @@ self.addEventListener('activate', event => {
   );
 });
 self.addEventListener('fetch', event => {
-  if (event.request.method !== 'GET') return;
-  event.respondWith(
-    fetch(event.request).then(res => {
-      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(event.request, copy)).catch(() => {}); }
-      return res;
-    }).catch(() => caches.match(event.request).then(r => r || caches.match('./index.html')))
-  );
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const fromCache = () => caches.match(req).then(r => r || (req.mode === 'navigate' ? caches.match('./index.html') : undefined));
+  const net = fetch(req).then(res => {
+    if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {}); }
+    return res;
+  });
+  event.respondWith(new Promise(resolve => {
+    let done = false;
+    const finish = r => { if (!done && r) { done = true; resolve(r); } };
+    const timer = setTimeout(() => fromCache().then(finish), TIMEOUT);
+    net.then(res => { clearTimeout(timer); finish(res); })
+      .catch(() => { clearTimeout(timer); fromCache().then(r => { if (!done) { done = true; resolve(r || Response.error()); } }); });
+  }));
 });

@@ -50,7 +50,7 @@
       :root {
         --bg: #151514; --card: #1f1f1e; --card2: #262624; --line: #34332f; --line2: #2c2c2a; --input-border: #3f3e39;
         --text: #f0efec; --sub: #a9a79f; --muted: #8a887f; --label: #c9c7bf;
-        --accent: #8b85f0; --accent-soft: #2a2952; --accent-line: #4a48a0;
+        --accent: #8b85f0; --accent-soft: #2a2952; --accent-line: #4a48a0; --accent-strong: #5b54d6; --sat: #60a5fa;
         --danger: #f07a6e; --danger-soft: #3a2321; --danger-line: #6b3530;
         --income: #3ccf8e; --income-soft: #173327; --expense: #f0766a;
         --chip: #2a2a28; --grid: #2c2c2a; --topbar: rgba(21,21,20,.92); --tabbar: rgba(31,31,30,.96);
@@ -79,7 +79,7 @@
     }
     .topbar-inner { max-width: 960px; margin: 0 auto; padding: 12px 14px 10px; }
     .title-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-    .page-title { font-size: 21px; font-weight: 800; letter-spacing: .02em; }
+    .page-title { font-size: clamp(17px, 5.4vw, 21px); font-weight: 800; letter-spacing: .02em; white-space: nowrap; }
     .month-nav { display: flex; align-items: center; gap: 4px; }
     .month-nav .nav-btn {
       border: 1px solid var(--line); background: var(--card); color: var(--text);
@@ -88,8 +88,9 @@
     .month-nav .month-label { min-width: 104px; text-align: center; font-weight: 700; font-size: 15px; }
     .month-nav .today-btn {
       border: 1px solid var(--line); background: var(--card); color: var(--sub);
-      border-radius: 10px; height: 36px; padding: 0 10px; font-size: 12px; cursor: pointer; margin-left: 4px;
+      border-radius: 10px; height: 36px; padding: 0 10px; font-size: 12px; cursor: pointer; margin-left: 4px; white-space: nowrap;
     }
+    @media (max-width: 379px) { .month-nav .month-label { min-width: 92px; font-size: 14px; } .month-nav .today-btn { padding: 0 7px; } }
 
     /* ─── Layout ─────────────────────────── */
     .wrap { max-width: 960px; margin: 0 auto; padding: 14px 14px calc(var(--tab-h) + 30px); }
@@ -139,7 +140,7 @@
     .btn {
       width: 100%; margin-top: 8px;
       border: none;
-      background: var(--accent);
+      background: var(--accent-strong, var(--accent));
       color: #fff;
       border-radius: 14px;
       padding: 14px;
@@ -187,7 +188,7 @@
       box-shadow: var(--shadow); min-width: 0;
     }
     .tile .k { font-size: 11px; color: var(--sub); font-weight: 700; }
-    .tile .v { font-size: 17px; font-weight: 800; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tile .v { font-size: clamp(12px, 3.7vw, 17px); font-weight: 800; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.01em; }
     @media (min-width: 560px) { .tile .v { font-size: 21px; } }
 
     /* ─── Entry list ─────────────────────── */
@@ -216,7 +217,7 @@
     /* ─── Calendar ───────────────────────── */
     .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
     .cal .wd { text-align: center; font-size: 11px; color: var(--sub); font-weight: 700; padding: 4px 0; }
-    .cal .wd.sun { color: var(--expense); } .cal .wd.sat { color: #2563eb; }
+    .cal .wd.sun { color: var(--expense); } .cal .wd.sat { color: var(--sat, #2563eb); }
     .cal .cell {
       min-height: 58px; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
       padding: 4px 4px 3px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; overflow: hidden;
@@ -225,11 +226,11 @@
     .cal .cell.today { border-color: var(--accent); }
     .cal .cell.sel { background: var(--accent-soft); border-color: var(--accent-line); }
     .cal .d { font-size: 12px; font-weight: 700; }
-    .cal .cell.sun .d { color: var(--expense); } .cal .cell.sat .d { color: #2563eb; }
+    .cal .cell.sun .d { color: var(--expense); } .cal .cell.sat .d { color: var(--sat, #2563eb); }
     .cal .ce, .cal .ci { font-size: 10px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
     .cal .ce { color: var(--expense); } .cal .ci { color: var(--income); }
     @media (min-width: 560px) { .cal .ce, .cal .ci { font-size: 11px; } .cal .cell { min-height: 68px; } }
-    @media (max-width: 359px) { .cal { gap: 2px; } .cal .cell { padding: 3px 1px 2px; } .cal .ce, .cal .ci { font-size: 9px; letter-spacing: -.03em; } }
+    @media (max-width: 379px) { .cal { gap: 2px; } .cal .cell { padding: 3px 1px 2px; } .cal .ce, .cal .ci { font-size: 9px; letter-spacing: -.04em; } }
 
     /* ─── Report ─────────────────────────── */
     .donut-wrap { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
@@ -306,10 +307,13 @@
     }
     .tab .ic { font-size: 20px; line-height: 1; }
     .tab.on { color: var(--accent); }
+    body.kb-open .tabbar { display: none; }
+    body.kb-open .save-sticky { bottom: 10px; }
 
     /* ─── Modal ──────────────────────────── */
     .modal { position: fixed; inset: 0; z-index: 50; display: none; align-items: flex-end; justify-content: center; background: rgba(0,0,0,.35); }
     .modal.open { display: flex; }
+    .modal-box .btn.modal-save { position: sticky; bottom: 0; z-index: 2; box-shadow: 0 -6px 14px var(--card), 0 6px 18px rgba(79,70,229,.28); }
     .modal-box {
       width: 100%; max-width: 640px; max-height: 92vh; overflow-y: auto;
       background: var(--card); border-radius: 22px 22px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
@@ -328,7 +332,10 @@
     .preview th { color: var(--sub); font-weight: 700; }
     .preview td.bad { color: var(--danger); }
     .check { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 10px 0; }
-    .check input { width: 18px; height: 18px; }
+    .check input { width: 22px; height: 22px; flex: none; }
+    .check label { padding: 6px 0; }
+    .ytable a { display: inline-block; padding: 6px 4px; margin: -6px -4px; }
+    .table td a { display: inline-block; padding: 8px 4px; margin: -8px -4px; }
 
     /* ─── 口座・振替・レシート・ロック ───── */
     .segment button.on.trn { color: #2563eb; }
@@ -405,13 +412,13 @@
       max-width: 90vw; text-align: center;
     }
     #toast.show { opacity: 1; pointer-events: auto; }
-    .toast-btn { margin-left: 10px; background: var(--accent); color: #fff; border: none; border-radius: 999px; padding: 5px 11px; font-weight: 700; font-size: 12px; cursor: pointer; }
+    .toast-btn { margin-left: 10px; background: var(--accent-strong, var(--accent)); color: #fff; border: none; border-radius: 999px; padding: 5px 11px; font-weight: 700; font-size: 12px; cursor: pointer; }
     .fav-chip { display: inline-flex; align-items: center; gap: 6px; }
     .fav-chip .x { color: var(--muted); font-size: 12px; padding-left: 2px; }
     .swatches { display: flex; gap: 8px; flex-wrap: wrap; }
     .swatch { width: 30px; height: 30px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; }
     .swatch.on { border-color: var(--text); }
-    .delta { font-size: 10px; color: var(--sub); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .delta { font-size: 10px; color: var(--sub); margin-top: 2px; overflow-wrap: anywhere; }
     .cal .cell .m { font-size: 9px; color: var(--muted); }
     .cal .d .dw { font-size: 10px; margin-left: 2px; }
     .week-row { padding: 8px 0; border-bottom: 1px solid var(--line2); }
@@ -442,7 +449,7 @@
     .calc-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
     .calc-keys button { height: 54px; border: 1px solid var(--line); background: var(--card2); color: var(--text); border-radius: 14px; font-size: 21px; font-weight: 700; cursor: pointer; }
     .calc-keys button.op { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
-    .calc-keys button.ok { background: var(--accent); color: #fff; border: none; grid-row: span 2; height: auto; font-size: 17px; }
+    .calc-keys button.ok { background: var(--accent-strong, var(--accent)); color: #fff; border: none; grid-row: span 2; height: auto; font-size: 17px; }
     .calc-keys button.wide { grid-column: span 2; }
 
     /* ─── 印刷・PDF ───────────────────────── */
@@ -578,7 +585,7 @@
     <div id="acct-card"></div>
     <div class="summary" id="list-summary"></div>
     <div class="search-row">
-      <input id="list-q" class="input" type="search" placeholder="分類・項目・メモ・店名・日記・予定で検索" oninput="renderList()">
+      <input id="list-q" class="input" type="search" placeholder="分類・項目・メモ・店名・日記・予定で検索" oninput="searchTyping()" aria-label="検索">
       <button class="btn secondary sm" id="filter-btn" onclick="toggleFilter()">絞り込み</button>
     </div>
     <div class="card" id="filter-panel" style="display:none"></div>
@@ -1365,7 +1372,9 @@ function pickPerson(n) { ui.entryPerson = ui.entryPerson === n ? '' : n; renderP
 // 前回その種別で使った支払方法・口座を初期値にする
 function presetAccount() {
   if (ui.entryType === 'transfer') return;
-  const name = db.settings.lastAccount[ui.entryType];
+  let name = db.settings.lastAccount[ui.entryType];
+  // まだその種別を一度も入力していなければ「現金」（指定なしのままだと口座の残高に反映されない）
+  if (!name && ui.entryType === 'expense' && !db.entries.some(e => e.type === 'expense')) name = '現金';
   document.getElementById('in-account').value = name && db.accounts.find(a => a.name === name) ? name : '';
 }
 function renderInput() {
@@ -1538,6 +1547,8 @@ function saveEntry() {
   document.getElementById('in-store').value = '';
   toast(typeLabel(e.type) + ' ' + fmtYen(e.amount) + ' を保存しました');
   renderInput();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  const amt = document.getElementById('in-amount'); if (amt && window.matchMedia && window.matchMedia('(pointer: fine)').matches) amt.focus({ preventScroll: true }); // スマホでは勝手にキーボードを出さない
 }
 // 保存ボタンに種別と金額（計算式なら計算結果）を表示する
 function updateSaveLabel() {
@@ -1577,7 +1588,7 @@ function entryRow(e) {
     sub = [e.biz ? '🏢' + e.biz : '', prod ? e.category + (item ? '・' + item : '') : (item ? e.category : ''), e.store, e.memo, e.account, e.person ? '👤' + e.person : ''].filter(Boolean).join(' · ');
     color = catColor(e.type, e.category); amtCls = e.type === 'income' ? 'inc' : 'exp'; sign = e.type === 'income' ? '+' : '-';
   }
-  return '<div class="entry" onclick="openEdit(\'' + e.id + '\')">'
+  return '<div class="entry" role="button" tabindex="0" onclick="openEdit(\'' + e.id + '\')">'
     + '<span class="cdot" style="background:' + color + '"></span>'
     + '<div class="main"><div class="t">' + esc(title) + '</div>' + (sub ? '<div class="s">' + esc(sub) + '</div>' : '') + '</div>'
     + '<div class="amt num ' + amtCls + '">' + sign + fmtYen(e.amount) + '</div>'
@@ -1668,6 +1679,11 @@ function bulkSetBiz() {
   toast(list.length + '件を「' + (to || '家計') + '」に変更しました', { label: '元に戻す', fn: () => { before.forEach(([e, b]) => { if (b) e.biz = b; else delete e.biz; }); saveDb(); render(); toast('元に戻しました'); } });
 }
 function exportFiltered() { const r = filteredEntries(); exportEntriesCsv(r.list, 'kakeibo_search'); }
+let searchTimer = null;
+function searchTyping() {
+  clearTimeout(searchTimer);
+  if (db.entries.length < 3000) renderList(); else searchTimer = setTimeout(renderList, 180);
+}
 function renderList() {
   document.getElementById('acct-card').innerHTML = accountCardHtml() + assetCardHtml();
   updateFilterBtn();
@@ -2024,7 +2040,7 @@ function openBulk() {
     '<div class="hint" style="margin-top:0">1行に1件ずつ入力し、最後にまとめて保存します。金額が空の行は保存しません。新しい行は上の行の日付・種別・分類・口座' + (db.members.length ? '・使った人' : '') + (db.companies.length ? '・家計／事業' : '') + 'を引き継ぎます。</div>'
     + '<div id="bulk-rows"></div>'
     + '<div class="btn-row"><button class="btn secondary sm" onclick="addBulkRows(5)">＋ 5行追加</button></div>'
-    + '<button class="btn" id="bulk-save" onclick="saveBulk()">まとめて保存</button>');
+    + '<button class="btn modal-save" id="bulk-save" onclick="saveBulk()">まとめて保存</button>');
   addBulkRows(5, { date, type: ui.entryType === 'income' ? 'income' : 'expense', category: ui.entryCat || '', account: db.settings.lastAccount[ui.entryType === 'income' ? 'income' : 'expense'] || '', person: ui.entryPerson || '', biz: db.companies.includes(db.settings.lastBiz) ? db.settings.lastBiz : '' });
 }
 function addBulkRows(n, first) {
@@ -2090,7 +2106,7 @@ function renderCalendar() {
   for (let ds = startDs, k = 0; ds <= endDs; ds = addDays(ds, 1), k++) {
     const d = Number(ds.slice(8)), wd = (first + k) % 7, t = byDay[ds];
     const mark = (k === 0 || d === 1) && startDay() !== 1 ? '<span class="m">' + Number(ds.slice(5, 7)) + '月</span> ' : '';
-    html += '<div class="cell' + (wd === 0 ? ' sun' : wd === 6 ? ' sat' : '') + (ds === today ? ' today' : '') + (ds === ui.selectedDay ? ' sel' : '') + '" data-ds="' + ds + '" onclick="selectDay(\'' + ds + '\')">'
+    html += '<div class="cell' + (wd === 0 ? ' sun' : wd === 6 ? ' sat' : '') + (ds === today ? ' today' : '') + (ds === ui.selectedDay ? ' sel' : '') + '" data-ds="' + ds + '" role="button" tabindex="0" aria-label="' + fmtDateJa(ds) + (t && t.ex ? ' 支出' + fmtYen(t.ex) : '') + (t && t.inc ? ' 収入' + fmtYen(t.inc) : '') + '" onclick="selectDay(\'' + ds + '\')">'
       + '<div class="d">' + mark + d + '<span class="dw">' + dayMark(ds) + '</span></div>'
       + (t && t.inc ? '<div class="ci num" title="収入 ' + fmtYen(t.inc) + '">+' + fmtCompact(t.inc) + '</div>' : '')
       + (t && t.ex ? '<div class="ce num" title="支出 ' + fmtYen(t.ex) + '">' + fmtCompact(t.ex) + '</div>' : '')
@@ -2977,6 +2993,14 @@ function duplicateEntry(id) {
 function openModal(title, bodyHtml) {
   document.getElementById('modal-box').innerHTML = '<div class="modal-title"><span>' + esc(title) + '</span><button class="modal-close" onclick="closeModal()" aria-label="閉じる">×</button></div>' + bodyHtml;
   document.getElementById('modal').classList.add('open');
+  linkLabels(document.getElementById('modal-box'));
+}
+// .field の中のラベルに、同じ欄の入力欄を結び付ける（for がないもの）
+function linkLabels(root) {
+  root.querySelectorAll('.field > label:not([for])').forEach(l => {
+    const f = l.parentElement.querySelector('input[id], select[id], textarea[id]');
+    if (f) l.htmlFor = f.id;
+  });
 }
 function closeModal() { document.getElementById('modal').classList.remove('open'); importState = null; }
 
@@ -2987,7 +3011,8 @@ function openCalc(id) {
   calcTarget = id;
   const el = document.getElementById(id);
   calcExpr = String(el.value || '').replace(/[,，]/g, '');
-  document.getElementById('calc-keys').innerHTML = CALC_KEYS.map(([k, c]) => '<button type="button" class="' + (c || '') + '" onclick="calcKey(this.dataset.k)" data-k="' + k + '">' + k + '</button>').join('');
+  const CALC_NAMES = { '⌫': '1文字消す', '÷': '割る', '×': 'かける', '−': 'ひく', '+': 'たす', 'C': 'クリア' };
+  document.getElementById('calc-keys').innerHTML = CALC_KEYS.map(([k, c]) => '<button type="button" class="' + (c || '') + '" onclick="calcKey(this.dataset.k)" data-k="' + k + '"' + (CALC_NAMES[k] ? ' aria-label="' + CALC_NAMES[k] + '"' : '') + '>' + k + '</button>').join('');
   document.getElementById('calc').classList.add('open');
   renderCalc();
 }
@@ -3775,7 +3800,7 @@ function renderReceiptModal() {
     + '<div class="row2"><div class="field"><label>レシートの合計金額（確認用・任意）</label><input id="rc-total" class="input num" type="text" inputmode="numeric" value="' + esc(r.total) + '" oninput="updateReceiptSum()" placeholder="合計"></div>'
     + '<div class="field"><label>&nbsp;</label><div id="rc-diff" class="small" style="padding-top:12px"></div></div></div>'
     + '<div class="hint">値引きは「-100」のようにマイナスで入れると、すぐ上の品目から差し引きます。' + (out ? '外税では品目ごとに税率（食品などは8%）を選び、消費税を品目に割り振って税込で保存します。' : '') + '</div>'
-    + '<button class="btn" onclick="saveReceipt()">' + (r.editId ? 'レシートを保存し直す' : 'まとめて保存する') + '</button>';
+    + '<button class="btn modal-save" onclick="saveReceipt()">' + (r.editId ? 'レシートを保存し直す' : 'まとめて保存する') + '</button>';
   openModal(r.editId ? 'レシートを編集' : 'レシート入力', html);
   updateReceiptSum();
 }
@@ -3923,6 +3948,7 @@ async function onReceiptImage(input) {
   }
 }
 async function ocrInBrowser(canvas) {
+  if (navigator.onLine === false && typeof Tesseract === 'undefined') throw new Error('インターネットに接続していないため読み取れません（読み取りの部品と辞書は、つながっているときに読み込みます）。手で入力してください');
   setOcrStatus('OCRエンジンを読み込んでいます…（初回は日本語辞書のダウンロードに時間がかかります）');
   await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
   const worker = await Tesseract.createWorker('jpn', 1, {
@@ -3938,6 +3964,7 @@ async function ocrInBrowser(canvas) {
   } finally { await worker.terminate(); }
 }
 async function ocrViaAi(base64) {
+  if (navigator.onLine === false) throw new Error('インターネットに接続していないためAIで読み取れません。手で入力してください');
   const res = await fetch(db.settings.ocrUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -4244,6 +4271,16 @@ document.addEventListener('DOMContentLoaded', () => {
   } else bootAfterLoad();
   initLock();
   window.__kakeiboBooted = true; // 救出画面を出さない合図（ここまで来れば起動成功）
+  if (window.visualViewport) {
+    const vv = window.visualViewport, onVV = () => document.body.classList.toggle('kb-open', vv.height < window.innerHeight * 0.72);
+    vv.addEventListener('resize', onVV);
+  }
+  linkLabels(document);
+  // role="button" の行・マスもキーボード（Enter・スペース）で押せるように
+  document.addEventListener('keydown', ev => {
+    const t = ev.target;
+    if ((ev.key === 'Enter' || ev.key === ' ') && t && t.getAttribute && t.getAttribute('role') === 'button' && t.tagName !== 'BUTTON') { ev.preventDefault(); t.click(); }
+  });
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(v => { ui.persisted = !!v; }).catch(() => {});
   if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => render());
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {

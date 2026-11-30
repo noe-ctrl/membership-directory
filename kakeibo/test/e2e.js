@@ -866,6 +866,28 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     await sa.context().close(); await sb.context().close();
     sgas.server.close();
 
+    // ── スマホでの使い勝手（360px） ──
+    const sm = await newPage(browser, { viewport: { width: 360, height: 640 } });
+    check('使い始めは支払方法が「現金」', (await sm.inputValue('#in-account')) === '現金', await sm.inputValue('#in-account'));
+    check('ラベルと入力欄が結び付いている', await sm.evaluate(() => { const l = [...document.querySelectorAll('.field > label')].filter(x => !x.htmlFor); return l.length === 0 || l.every(x => !x.parentElement.querySelector('input[id], select[id], textarea[id]')); }));
+    await sm.evaluate(() => { const y = todayStr().slice(0, 4); db.entries.push({ id: 'big1', date: y + '-01-10', type: 'income', category: '給与', item: '', amount: 3520000, memo: '', account: '' }, { id: 'big2', date: y + '-01-11', type: 'expense', category: '住居費', item: '', amount: 4744000, memo: '', account: '' }, { id: 'big3', date: (Number(y) - 1) + '-01-11', type: 'expense', category: '住居費', item: '', amount: 5140910, memo: '', account: '' }); saveDb(true); });
+    await sm.click('[data-view=report]'); await sm.click('#rep-year'); await wait(80);
+    const cut = await sm.evaluate(() => [...document.querySelectorAll('#report-body .tile .v')].filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent));
+    check('年間集計の金額が切れない（360px）', cut.length === 0, cut.join(' / '));
+    check('ページの題名が折り返さない（360px）', await sm.evaluate(() => { const t = document.getElementById('page-title'); return t.scrollHeight <= parseFloat(getComputedStyle(t).lineHeight || '30') * 1.4 || t.getBoundingClientRect().height < 34; }));
+    await sm.click('[data-view=input]'); await sm.click('#bulk-top-btn'); await sm.waitForSelector('#bulk-save');
+    await sm.click('#modal-box button:has-text("5行追加")');
+    const sv = await sm.evaluate(() => { const b = document.getElementById('bulk-save').getBoundingClientRect(); return b.bottom <= window.innerHeight && b.top >= 0; });
+    check('一覧入力の保存ボタンが画面内に見える', sv);
+    await sm.click('.modal-close');
+    await sm.evaluate(() => window.scrollTo(0, 400));
+    await sm.fill('#in-amount', '120'); await sm.click('#save-btn'); await wait(500);
+    check('保存したら画面の上に戻る', (await sm.evaluate(() => window.scrollY)) < 50, String(await sm.evaluate(() => window.scrollY)));
+    await sm.click('[data-view=list]');
+    check('明細の行をキーボードで開ける', await sm.evaluate(() => { const r = document.querySelector('#list-body .entry'); r.focus(); r.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return document.getElementById('modal').classList.contains('open') && r.getAttribute('role') === 'button'; }));
+    check('スマホでの使い勝手: JSエラーなし', sm.errors.length === 0, sm.errors.join(' / '));
+    await sm.context().close();
+
     // ── データを失わないための案内 ──
     const ios = await newPage(browser, { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1' });
     await ios.evaluate(() => { db.entries.push({ id: 'io1', date: todayStr(), type: 'expense', category: '食費', item: '', amount: 100, memo: '', account: '' }); saveDb(true); renderBackupNote(); });
