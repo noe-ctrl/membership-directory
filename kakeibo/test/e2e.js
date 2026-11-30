@@ -816,6 +816,56 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     await ra.context().close(); await rb.context().close(); await qp.context().close();
     rgas.server.close();
 
+    // ── 同期の記録の短縮・自動入力のID・口座の合わせ方・締め日の変更・暗号化で記録を残す ──
+    const sgas = await mock.start(8770);
+    const sa = await newPage(browser), sb = await newPage(browser);
+    const setSync2 = pg => pg.evaluate(() => { db.settings.sync = { url: 'http://127.0.0.1:8770/exec', key: 'testkey', auto: false, lastSyncAt: 0, lastResult: '', serverVersion: 0 }; saveDb(true); });
+    await setSync2(sa); await setSync2(sb);
+    await sa.evaluate(() => { for (let i = 0; i < 5; i++) db.entries.push({ id: 's' + i, date: todayStr(), type: 'expense', category: '食費', item: '', amount: 100 + i, memo: '記録' + i, account: '現金' }); saveDb(true); });
+    await sa.evaluate(() => syncNow(true)); await wait(400);
+    await sb.evaluate(() => syncNow(true)); await wait(400);
+    // 以前の版の同期済みの記録（内容そのもの）を読んでも、全件を送り直さない
+    const snapLen = await sa.evaluate(() => localStorage.getItem('kakeibo.syncsnap.v1').length);
+    await sa.evaluate(() => { const s = JSON.parse(localStorage.getItem('kakeibo.syncsnap.v1')); delete s.v; delete s.base; s.entries = Object.fromEntries(syncRecords().map(e => [e.id, entryHashText(e)])); s.metaHashes = Object.fromEntries(META_SECTIONS.map(k => [k, JSON.stringify(metaSection(k))])); localStorage.setItem('kakeibo.syncsnap.v1', JSON.stringify(s)); window.__oldLen = localStorage.getItem('kakeibo.syncsnap.v1').length; });
+    await sa.evaluate(() => { window.__sent = null; const f = window.fetch; window.fetch = (u, o) => { try { const b = JSON.parse(o.body); window.__sent = { n: b.entries.length, meta: b.meta }; } catch (e) {} return f(u, o); }; });
+    await sa.evaluate(() => syncNow(true)); await wait(400);
+    const sent = await sa.evaluate(() => ({ sent: window.__sent, oldLen: window.__oldLen }));
+    check('同期の記録を短くして容量を節約', snapLen * 2 < sent.oldLen, snapLen + ' / ' + sent.oldLen);
+    check('以前の版の同期の記録からも全件を送り直さない', sent.sent && sent.sent.n === 0 && !sent.sent.meta, JSON.stringify(sent.sent));
+    // 自動入力の明細は端末をまたいで同じID。ある端末で消すと、別の端末が作った同じ明細も消える
+    const ruleIds = await sa.evaluate(() => { const ym = todayStr().slice(0, 7); db.recurring.push(sanitizeRule({ id: 'ruleX', type: 'expense', category: '住居費', item: '', amount: 50000, memo: '家賃', day: 1, startMonth: ym, account: '銀行口座' })); postRecurring(); return db.entries.filter(e => e.ruleId === 'ruleX').map(e => e.id); });
+    check('定期収支の明細は決まったID', ruleIds.length === 1 && ruleIds[0] === 'r-ruleX-' + (await sa.evaluate(() => todayStr().slice(0, 7))), JSON.stringify(ruleIds));
+    await sa.evaluate(() => syncNow(true)); await wait(400);
+    await sa.evaluate(id => { db.entries = db.entries.filter(e => e.id !== id); saveDb(true); }, ruleIds[0]);
+    await sa.evaluate(() => syncNow(true)); await wait(400);
+    await sb.evaluate(id => { db.entries.push({ id, date: todayStr(), type: 'expense', category: '住居費', item: '', amount: 50000, memo: '家賃', account: '銀行口座', ruleId: 'ruleX', ruleMonth: todayStr().slice(0, 7) }); saveDb(true); }, ruleIds[0]);
+    await sb.evaluate(() => syncNow(true)); await wait(400);
+    check('ある端末で消した自動入力は、別の端末が作っても消える', !(await sb.evaluate(id => db.entries.some(e => e.id === id), ruleIds[0])));
+    // 口座の設定を両方の端末で変えたら、口座ごとに合わせる
+    await sa.evaluate(() => syncNow(true)); await wait(400); await sb.evaluate(() => syncNow(true)); await wait(400);
+    await sa.evaluate(() => { db.accounts.find(a => a.name === '現金').initial = 1111; saveDb(true); syncNow(true); }); await wait(400);
+    await sb.evaluate(() => { db.accounts.find(a => a.name === '銀行口座').initial = 2222; saveDb(true); syncNow(true); }); await wait(400);
+    await sb.evaluate(() => syncNow(true)); await wait(400); // 合わせた内容を送る（自動同期なら続けて行われる）
+    await sa.evaluate(() => syncNow(true)); await wait(400);
+    const accA = await sa.evaluate(() => db.accounts.map(a => a.name + ':' + a.initial).join(',')), accB = await sb.evaluate(() => db.accounts.map(a => a.name + ':' + a.initial).join(','));
+    check('口座の設定を両方で変えても、両方の変更が残る', accA.includes('現金:1111') && accA.includes('銀行口座:2222') && accA === accB, accA + ' | ' + accB);
+    // 締め日を変えたら、変えた月より前は元の締め日で計算する（請求漏れ・二重請求をしない）
+    await sa.evaluate(() => { db.accounts.push({ id: 'cardZ', name: 'Zカード', initial: 0, card: true, closingDay: 15, payDay: 10, payOffset: 1, payAccount: '銀行口座', payFrom: addMonths(todayStr().slice(0, 7), -3) }); saveDb(true); render(); });
+    await openSettings(sa);
+    await sa.click('#acct-list .cat-item:has-text("Zカード") >> button[title="編集"]'); await sa.waitForSelector('#m-a-closing');
+    await sa.selectOption('#m-a-closing', '25'); await sa.click('#modal-box button:has-text("保存する")'); await wait(100);
+    const ch = await sa.evaluate(() => { const a = db.accounts.find(x => x.id === 'cardZ'), t = todayStr(), eff = Number(t.slice(8)) <= 15 ? t.slice(0, 7) : addMonths(t.slice(0, 7), 1); return { before: closingDayFor(a, addMonths(eff, -1)), at: closingDayFor(a, eff), first: closingDayFor(a, a.payFrom), hist: a.closeHist }; });
+    check('締め日の変更: 変えた月より前は元の締め日', ch.before === 15 && ch.first === 15 && ch.at === 25, JSON.stringify(ch));
+    // 暗号化しても同期済みの記録を残す（全件の送り直しをしない）
+    await sa.evaluate(async () => { db.settings.pin = { salt: 'x', hash: await hashPin('24680135', 'x') }; saveDb(true); });
+    await openSettings(sa); await sa.click('button:has-text("データを暗号化する")'); await sa.waitForSelector('#m-p-cur');
+    await sa.fill('#m-p-cur', '24680135'); await sa.fill('#m-p-confirm', '暗号化'); await sa.click('#modal-box button:has-text("暗号化する")'); await wait(1500);
+    const es = await sa.evaluate(async () => ({ enc: db.settings.encrypt, n: Object.keys((await loadSnap()).entries).length, raw: localStorage.getItem('kakeibo.syncsnap.v1').includes('"enc":1') }));
+    check('暗号化しても同期済みの記録を暗号化して残す', es.enc && es.n > 0 && es.raw, JSON.stringify(es));
+    check('同期の改善: JSエラーなし', sa.errors.length === 0 && sb.errors.length === 0, [...sa.errors, ...sb.errors].join(' / '));
+    await sa.context().close(); await sb.context().close();
+    sgas.server.close();
+
     // ── データを失わないための案内 ──
     const ios = await newPage(browser, { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1' });
     await ios.evaluate(() => { db.entries.push({ id: 'io1', date: todayStr(), type: 'expense', category: '食費', item: '', amount: 100, memo: '', account: '' }); saveDb(true); renderBackupNote(); });
