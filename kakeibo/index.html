@@ -50,7 +50,7 @@
       :root {
         --bg: #151514; --card: #1f1f1e; --card2: #262624; --line: #34332f; --line2: #2c2c2a; --input-border: #3f3e39;
         --text: #f0efec; --sub: #a9a79f; --muted: #8a887f; --label: #c9c7bf;
-        --accent: #8b85f0; --accent-soft: #2a2952; --accent-line: #4a48a0;
+        --accent: #8b85f0; --accent-soft: #2a2952; --accent-line: #4a48a0; --accent-strong: #5b54d6; --sat: #60a5fa;
         --danger: #f07a6e; --danger-soft: #3a2321; --danger-line: #6b3530;
         --income: #3ccf8e; --income-soft: #173327; --expense: #f0766a;
         --chip: #2a2a28; --grid: #2c2c2a; --topbar: rgba(21,21,20,.92); --tabbar: rgba(31,31,30,.96);
@@ -79,7 +79,7 @@
     }
     .topbar-inner { max-width: 960px; margin: 0 auto; padding: 12px 14px 10px; }
     .title-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-    .page-title { font-size: 21px; font-weight: 800; letter-spacing: .02em; }
+    .page-title { font-size: clamp(17px, 5.4vw, 21px); font-weight: 800; letter-spacing: .02em; white-space: nowrap; }
     .month-nav { display: flex; align-items: center; gap: 4px; }
     .month-nav .nav-btn {
       border: 1px solid var(--line); background: var(--card); color: var(--text);
@@ -88,8 +88,9 @@
     .month-nav .month-label { min-width: 104px; text-align: center; font-weight: 700; font-size: 15px; }
     .month-nav .today-btn {
       border: 1px solid var(--line); background: var(--card); color: var(--sub);
-      border-radius: 10px; height: 36px; padding: 0 10px; font-size: 12px; cursor: pointer; margin-left: 4px;
+      border-radius: 10px; height: 36px; padding: 0 10px; font-size: 12px; cursor: pointer; margin-left: 4px; white-space: nowrap;
     }
+    @media (max-width: 379px) { .month-nav .month-label { min-width: 92px; font-size: 14px; } .month-nav .today-btn { padding: 0 7px; } }
 
     /* ─── Layout ─────────────────────────── */
     .wrap { max-width: 960px; margin: 0 auto; padding: 14px 14px calc(var(--tab-h) + 30px); }
@@ -139,7 +140,7 @@
     .btn {
       width: 100%; margin-top: 8px;
       border: none;
-      background: var(--accent);
+      background: var(--accent-strong, var(--accent));
       color: #fff;
       border-radius: 14px;
       padding: 14px;
@@ -187,7 +188,7 @@
       box-shadow: var(--shadow); min-width: 0;
     }
     .tile .k { font-size: 11px; color: var(--sub); font-weight: 700; }
-    .tile .v { font-size: 17px; font-weight: 800; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tile .v { font-size: clamp(12px, 3.7vw, 17px); font-weight: 800; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.01em; }
     @media (min-width: 560px) { .tile .v { font-size: 21px; } }
 
     /* ─── Entry list ─────────────────────── */
@@ -216,7 +217,7 @@
     /* ─── Calendar ───────────────────────── */
     .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
     .cal .wd { text-align: center; font-size: 11px; color: var(--sub); font-weight: 700; padding: 4px 0; }
-    .cal .wd.sun { color: var(--expense); } .cal .wd.sat { color: #2563eb; }
+    .cal .wd.sun { color: var(--expense); } .cal .wd.sat { color: var(--sat, #2563eb); }
     .cal .cell {
       min-height: 58px; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
       padding: 4px 4px 3px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; overflow: hidden;
@@ -225,11 +226,11 @@
     .cal .cell.today { border-color: var(--accent); }
     .cal .cell.sel { background: var(--accent-soft); border-color: var(--accent-line); }
     .cal .d { font-size: 12px; font-weight: 700; }
-    .cal .cell.sun .d { color: var(--expense); } .cal .cell.sat .d { color: #2563eb; }
+    .cal .cell.sun .d { color: var(--expense); } .cal .cell.sat .d { color: var(--sat, #2563eb); }
     .cal .ce, .cal .ci { font-size: 10px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
     .cal .ce { color: var(--expense); } .cal .ci { color: var(--income); }
     @media (min-width: 560px) { .cal .ce, .cal .ci { font-size: 11px; } .cal .cell { min-height: 68px; } }
-    @media (max-width: 359px) { .cal { gap: 2px; } .cal .cell { padding: 3px 1px 2px; } .cal .ce, .cal .ci { font-size: 9px; letter-spacing: -.03em; } }
+    @media (max-width: 379px) { .cal { gap: 2px; } .cal .cell { padding: 3px 1px 2px; } .cal .ce, .cal .ci { font-size: 9px; letter-spacing: -.04em; } }
 
     /* ─── Report ─────────────────────────── */
     .donut-wrap { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
@@ -306,10 +307,13 @@
     }
     .tab .ic { font-size: 20px; line-height: 1; }
     .tab.on { color: var(--accent); }
+    body.kb-open .tabbar { display: none; }
+    body.kb-open .save-sticky { bottom: 10px; }
 
     /* ─── Modal ──────────────────────────── */
     .modal { position: fixed; inset: 0; z-index: 50; display: none; align-items: flex-end; justify-content: center; background: rgba(0,0,0,.35); }
     .modal.open { display: flex; }
+    .modal-box .btn.modal-save { position: sticky; bottom: 0; z-index: 2; box-shadow: 0 -6px 14px var(--card), 0 6px 18px rgba(79,70,229,.28); }
     .modal-box {
       width: 100%; max-width: 640px; max-height: 92vh; overflow-y: auto;
       background: var(--card); border-radius: 22px 22px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
@@ -328,7 +332,10 @@
     .preview th { color: var(--sub); font-weight: 700; }
     .preview td.bad { color: var(--danger); }
     .check { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 10px 0; }
-    .check input { width: 18px; height: 18px; }
+    .check input { width: 22px; height: 22px; flex: none; }
+    .check label { padding: 6px 0; }
+    .ytable a { display: inline-block; padding: 6px 4px; margin: -6px -4px; }
+    .table td a { display: inline-block; padding: 8px 4px; margin: -8px -4px; }
 
     /* ─── 口座・振替・レシート・ロック ───── */
     .segment button.on.trn { color: #2563eb; }
@@ -405,13 +412,13 @@
       max-width: 90vw; text-align: center;
     }
     #toast.show { opacity: 1; pointer-events: auto; }
-    .toast-btn { margin-left: 10px; background: var(--accent); color: #fff; border: none; border-radius: 999px; padding: 5px 11px; font-weight: 700; font-size: 12px; cursor: pointer; }
+    .toast-btn { margin-left: 10px; background: var(--accent-strong, var(--accent)); color: #fff; border: none; border-radius: 999px; padding: 5px 11px; font-weight: 700; font-size: 12px; cursor: pointer; }
     .fav-chip { display: inline-flex; align-items: center; gap: 6px; }
     .fav-chip .x { color: var(--muted); font-size: 12px; padding-left: 2px; }
     .swatches { display: flex; gap: 8px; flex-wrap: wrap; }
     .swatch { width: 30px; height: 30px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; }
     .swatch.on { border-color: var(--text); }
-    .delta { font-size: 10px; color: var(--sub); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .delta { font-size: 10px; color: var(--sub); margin-top: 2px; overflow-wrap: anywhere; }
     .cal .cell .m { font-size: 9px; color: var(--muted); }
     .cal .d .dw { font-size: 10px; margin-left: 2px; }
     .week-row { padding: 8px 0; border-bottom: 1px solid var(--line2); }
@@ -442,7 +449,7 @@
     .calc-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
     .calc-keys button { height: 54px; border: 1px solid var(--line); background: var(--card2); color: var(--text); border-radius: 14px; font-size: 21px; font-weight: 700; cursor: pointer; }
     .calc-keys button.op { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
-    .calc-keys button.ok { background: var(--accent); color: #fff; border: none; grid-row: span 2; height: auto; font-size: 17px; }
+    .calc-keys button.ok { background: var(--accent-strong, var(--accent)); color: #fff; border: none; grid-row: span 2; height: auto; font-size: 17px; }
     .calc-keys button.wide { grid-column: span 2; }
 
     /* ─── 印刷・PDF ───────────────────────── */
@@ -578,7 +585,7 @@
     <div id="acct-card"></div>
     <div class="summary" id="list-summary"></div>
     <div class="search-row">
-      <input id="list-q" class="input" type="search" placeholder="分類・項目・メモ・店名・日記・予定で検索" oninput="renderList()">
+      <input id="list-q" class="input" type="search" placeholder="分類・項目・メモ・店名・日記・予定で検索" oninput="searchTyping()" aria-label="検索">
       <button class="btn secondary sm" id="filter-btn" onclick="toggleFilter()">絞り込み</button>
     </div>
     <div class="card" id="filter-panel" style="display:none"></div>
@@ -856,7 +863,10 @@ const DEFAULT_ACCOUNTS = [{ name: '現金', initial: 0 }, { name: '銀行口座'
 
 /* ─── 状態 ─────────────────────────────── */
 let pendingEnvelope = null; // 暗号化されたデータ（復号前）
+let dataVersion = 0; // 保存のたびに増える（計算結果の使い回しの判定用）
 let db = loadDb();
+// 最後に保存できた内容（保存に失敗したとき、画面のデータをここまで戻す。暗号化の解除前は持たない）
+let lastSavedText = pendingEnvelope ? null : JSON.stringify(db);
 const ui = {
   view: 'input',
   scope: 'home',
@@ -908,7 +918,7 @@ function writeEncrypted(text, storageKey) {
     const env = await encryptJson(text, key, salt);
     localStorage.setItem(storageKey || STORAGE_KEY, JSON.stringify(env));
     return true;
-  }).catch(err => { console.error(err); toast('暗号化した保存に失敗しました'); return false; });
+  }).catch(err => { console.error(err); return false; });
   writeChain = p;
   return p;
 }
@@ -933,7 +943,7 @@ function normalizeDb(data) {
     plans: Array.isArray(d.plans) ? d.plans.map(sanitizePlan).filter(Boolean).slice(-3000) : [],
     accounts: Array.isArray(d.accounts) ? d.accounts.filter(a => a && a.name).map(a => {
       const o = { id: safeId(a.id), name: String(a.name), initial: Math.round(num0(a.initial)) };
-      if (a.card) { o.card = true; o.closingDay = Math.min(31, Math.max(1, Math.round(num0(a.closingDay)) || 15)); o.payDay = Math.min(31, Math.max(1, Math.round(num0(a.payDay)) || 10)); o.payOffset = a.payOffset === 2 ? 2 : 1; o.payAccount = String(a.payAccount || ''); o.payFrom = /^\d{4}-\d{2}$/.test(String(a.payFrom || '')) ? a.payFrom : ''; const yms = v => [...new Set((Array.isArray(v) ? v : []).map(String).filter(x => /^\d{4}-\d{2}$/.test(x)))].sort().slice(-120); const sk = yms(a.paySkip), mn = yms(a.payManual); if (sk.length) o.paySkip = sk; if (mn.length) o.payManual = mn; }
+      if (a.card) { o.card = true; o.closingDay = Math.min(31, Math.max(1, Math.round(num0(a.closingDay)) || 15)); o.payDay = Math.min(31, Math.max(1, Math.round(num0(a.payDay)) || 10)); o.payOffset = a.payOffset === 2 ? 2 : 1; o.payAccount = String(a.payAccount || ''); o.payFrom = /^\d{4}-\d{2}$/.test(String(a.payFrom || '')) ? a.payFrom : ''; const yms = v => [...new Set((Array.isArray(v) ? v : []).map(String).filter(x => /^\d{4}-\d{2}$/.test(x)))].sort().slice(-120); const sk = yms(a.paySkip), mn = yms(a.payManual); if (sk.length) o.paySkip = sk; if (mn.length) o.payManual = mn; const ch = (Array.isArray(a.closeHist) ? a.closeHist : []).filter(h => h && /^\d{4}-\d{2}$/.test(String(h.ym)) && Number(h.day) >= 1 && Number(h.day) <= 31).map(h => ({ ym: h.ym, day: Math.round(Number(h.day)) })).sort((x, y) => (x.ym < y.ym ? -1 : 1)).slice(-24); if (ch.length) o.closeHist = ch; }
       return o;
     }) : DEFAULT_ACCOUNTS.map(a => Object.assign({ id: uid() }, a)),
     settings: {
@@ -1083,15 +1093,24 @@ function sanitizeRule(r) {
   };
 }
 function safeId(v) { const s = String(v == null ? '' : v).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64); return s || uid(); }
+function saveFailed() {
+  saveFailed.at = Date.now(); // 直後の「保存しました」などの表示を出さない
+  if (lastSavedText) { try { db = normalizeDb(JSON.parse(lastSavedText)); } catch (e) {} }
+  alert('保存できませんでした。ブラウザの保存容量が上限に達している可能性があります。\n直前の操作は取り消しました。JSONバックアップを保存してから、古いデータを整理してください。');
+  setTimeout(() => { try { render(); } catch (e) {} }, 0);
+}
 function saveDb(noSync) {
+  dataVersion++;
   try {
-    if (pendingEnvelope) return; // 復号前の空データで暗号化済みデータを上書きしない
+    if (pendingEnvelope) return false; // 復号前の空データで暗号化済みデータを上書きしない
     const text = JSON.stringify(db);
-    if (db.settings.encrypt && encKey) writeEncrypted(text);
-    else { db.settings.encrypt = false; localStorage.setItem(STORAGE_KEY, text); }
+    if (db.settings.encrypt && encKey) writeEncrypted(text).then(ok => { if (ok) lastSavedText = text; else saveFailed(); });
+    else { db.settings.encrypt = false; localStorage.setItem(STORAGE_KEY, text); lastSavedText = text; }
     if (!noSync && typeof scheduleSync === 'function') scheduleSync();
+    return true;
   } catch (e) {
-    alert('保存に失敗しました。ブラウザの保存容量が上限に達している可能性があります。JSONバックアップを保存してから古いデータを整理してください。');
+    saveFailed();
+    return false;
   }
 }
 
@@ -1131,6 +1150,7 @@ function toFullKana(s) {
   });
 }
 function toast(msg, action) {
+  if (saveFailed.at && Date.now() - saveFailed.at < 1500) return; // 保存に失敗した直後は成功の表示を出さない
   const el = document.getElementById('toast');
   el.textContent = msg;
   if (action) {
@@ -1274,7 +1294,7 @@ function postRecurring() {
       const date = ym + '-' + pad2(day);
       if (date > today) break;
       if (!postedKeys.has(r.id + ':' + ym)) {
-        db.entries.push({ id: uid(), date, type: r.type, category: r.type === 'transfer' ? '振替' : r.category, item: r.item || '', amount: r.amount, memo: r.memo || '', account: r.account || '', toAccount: r.type === 'transfer' ? (r.toAccount || '') : undefined, ruleId: r.id, ruleMonth: ym, biz: r.biz || undefined });
+        db.entries.push({ id: safeId('r-' + r.id + '-' + ym), date, type: r.type, category: r.type === 'transfer' ? '振替' : r.category, item: r.item || '', amount: r.amount, memo: r.memo || '', account: r.account || '', toAccount: r.type === 'transfer' ? (r.toAccount || '') : undefined, ruleId: r.id, ruleMonth: ym, biz: r.biz || undefined });
         posted++;
       }
       r.lastPosted = ym;
@@ -1352,7 +1372,9 @@ function pickPerson(n) { ui.entryPerson = ui.entryPerson === n ? '' : n; renderP
 // 前回その種別で使った支払方法・口座を初期値にする
 function presetAccount() {
   if (ui.entryType === 'transfer') return;
-  const name = db.settings.lastAccount[ui.entryType];
+  let name = db.settings.lastAccount[ui.entryType];
+  // まだその種別を一度も入力していなければ「現金」（指定なしのままだと口座の残高に反映されない）
+  if (!name && ui.entryType === 'expense' && !db.entries.some(e => e.type === 'expense')) name = '現金';
   document.getElementById('in-account').value = name && db.accounts.find(a => a.name === name) ? name : '';
 }
 function renderInput() {
@@ -1525,6 +1547,8 @@ function saveEntry() {
   document.getElementById('in-store').value = '';
   toast(typeLabel(e.type) + ' ' + fmtYen(e.amount) + ' を保存しました');
   renderInput();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  const amt = document.getElementById('in-amount'); if (amt && window.matchMedia && window.matchMedia('(pointer: fine)').matches) amt.focus({ preventScroll: true }); // スマホでは勝手にキーボードを出さない
 }
 // 保存ボタンに種別と金額（計算式なら計算結果）を表示する
 function updateSaveLabel() {
@@ -1564,7 +1588,7 @@ function entryRow(e) {
     sub = [e.biz ? '🏢' + e.biz : '', prod ? e.category + (item ? '・' + item : '') : (item ? e.category : ''), e.store, e.memo, e.account, e.person ? '👤' + e.person : ''].filter(Boolean).join(' · ');
     color = catColor(e.type, e.category); amtCls = e.type === 'income' ? 'inc' : 'exp'; sign = e.type === 'income' ? '+' : '-';
   }
-  return '<div class="entry" onclick="openEdit(\'' + e.id + '\')">'
+  return '<div class="entry" role="button" tabindex="0" onclick="openEdit(\'' + e.id + '\')">'
     + '<span class="cdot" style="background:' + color + '"></span>'
     + '<div class="main"><div class="t">' + esc(title) + '</div>' + (sub ? '<div class="s">' + esc(sub) + '</div>' : '') + '</div>'
     + '<div class="amt num ' + amtCls + '">' + sign + fmtYen(e.amount) + '</div>'
@@ -1655,6 +1679,11 @@ function bulkSetBiz() {
   toast(list.length + '件を「' + (to || '家計') + '」に変更しました', { label: '元に戻す', fn: () => { before.forEach(([e, b]) => { if (b) e.biz = b; else delete e.biz; }); saveDb(); render(); toast('元に戻しました'); } });
 }
 function exportFiltered() { const r = filteredEntries(); exportEntriesCsv(r.list, 'kakeibo_search'); }
+let searchTimer = null;
+function searchTyping() {
+  clearTimeout(searchTimer);
+  if (db.entries.length < 3000) renderList(); else searchTimer = setTimeout(renderList, 180);
+}
 function renderList() {
   document.getElementById('acct-card').innerHTML = accountCardHtml() + assetCardHtml();
   updateFilterBtn();
@@ -2011,7 +2040,7 @@ function openBulk() {
     '<div class="hint" style="margin-top:0">1行に1件ずつ入力し、最後にまとめて保存します。金額が空の行は保存しません。新しい行は上の行の日付・種別・分類・口座' + (db.members.length ? '・使った人' : '') + (db.companies.length ? '・家計／事業' : '') + 'を引き継ぎます。</div>'
     + '<div id="bulk-rows"></div>'
     + '<div class="btn-row"><button class="btn secondary sm" onclick="addBulkRows(5)">＋ 5行追加</button></div>'
-    + '<button class="btn" id="bulk-save" onclick="saveBulk()">まとめて保存</button>');
+    + '<button class="btn modal-save" id="bulk-save" onclick="saveBulk()">まとめて保存</button>');
   addBulkRows(5, { date, type: ui.entryType === 'income' ? 'income' : 'expense', category: ui.entryCat || '', account: db.settings.lastAccount[ui.entryType === 'income' ? 'income' : 'expense'] || '', person: ui.entryPerson || '', biz: db.companies.includes(db.settings.lastBiz) ? db.settings.lastBiz : '' });
 }
 function addBulkRows(n, first) {
@@ -2077,7 +2106,7 @@ function renderCalendar() {
   for (let ds = startDs, k = 0; ds <= endDs; ds = addDays(ds, 1), k++) {
     const d = Number(ds.slice(8)), wd = (first + k) % 7, t = byDay[ds];
     const mark = (k === 0 || d === 1) && startDay() !== 1 ? '<span class="m">' + Number(ds.slice(5, 7)) + '月</span> ' : '';
-    html += '<div class="cell' + (wd === 0 ? ' sun' : wd === 6 ? ' sat' : '') + (ds === today ? ' today' : '') + (ds === ui.selectedDay ? ' sel' : '') + '" data-ds="' + ds + '" onclick="selectDay(\'' + ds + '\')">'
+    html += '<div class="cell' + (wd === 0 ? ' sun' : wd === 6 ? ' sat' : '') + (ds === today ? ' today' : '') + (ds === ui.selectedDay ? ' sel' : '') + '" data-ds="' + ds + '" role="button" tabindex="0" aria-label="' + fmtDateJa(ds) + (t && t.ex ? ' 支出' + fmtYen(t.ex) : '') + (t && t.inc ? ' 収入' + fmtYen(t.inc) : '') + '" onclick="selectDay(\'' + ds + '\')">'
       + '<div class="d">' + mark + d + '<span class="dw">' + dayMark(ds) + '</span></div>'
       + (t && t.inc ? '<div class="ci num" title="収入 ' + fmtYen(t.inc) + '">+' + fmtCompact(t.inc) + '</div>' : '')
       + (t && t.ex ? '<div class="ce num" title="支出 ' + fmtYen(t.ex) + '">' + fmtCompact(t.ex) + '</div>' : '')
@@ -2964,6 +2993,14 @@ function duplicateEntry(id) {
 function openModal(title, bodyHtml) {
   document.getElementById('modal-box').innerHTML = '<div class="modal-title"><span>' + esc(title) + '</span><button class="modal-close" onclick="closeModal()" aria-label="閉じる">×</button></div>' + bodyHtml;
   document.getElementById('modal').classList.add('open');
+  linkLabels(document.getElementById('modal-box'));
+}
+// .field の中のラベルに、同じ欄の入力欄を結び付ける（for がないもの）
+function linkLabels(root) {
+  root.querySelectorAll('.field > label:not([for])').forEach(l => {
+    const f = l.parentElement.querySelector('input[id], select[id], textarea[id]');
+    if (f) l.htmlFor = f.id;
+  });
 }
 function closeModal() { document.getElementById('modal').classList.remove('open'); importState = null; }
 
@@ -2974,7 +3011,8 @@ function openCalc(id) {
   calcTarget = id;
   const el = document.getElementById(id);
   calcExpr = String(el.value || '').replace(/[,，]/g, '');
-  document.getElementById('calc-keys').innerHTML = CALC_KEYS.map(([k, c]) => '<button type="button" class="' + (c || '') + '" onclick="calcKey(this.dataset.k)" data-k="' + k + '">' + k + '</button>').join('');
+  const CALC_NAMES = { '⌫': '1文字消す', '÷': '割る', '×': 'かける', '−': 'ひく', '+': 'たす', 'C': 'クリア' };
+  document.getElementById('calc-keys').innerHTML = CALC_KEYS.map(([k, c]) => '<button type="button" class="' + (c || '') + '" onclick="calcKey(this.dataset.k)" data-k="' + k + '"' + (CALC_NAMES[k] ? ' aria-label="' + CALC_NAMES[k] + '"' : '') + '>' + k + '</button>').join('');
   document.getElementById('calc').classList.add('open');
   renderCalc();
 }
@@ -3357,15 +3395,18 @@ function onRestoreFile(input) {
     const mode = db.entries.length
       ? (confirm('バックアップには' + n + '件の明細があります。\n\n「OK」= 現在のデータを置き換える\n「キャンセル」= 現在のデータに追加（重複はスキップ）') ? 'replace' : 'merge')
       : 'replace';
-    if (mode === 'replace') { const keepPin = db.settings.pin, keepEnc = db.settings.encrypt; db = normalizeDb(data); db.settings.pin = keepPin; db.settings.encrypt = keepEnc && !!encKey; }
+    // 同期の設定と同期済みの記録はこの端末のものを使う（バックアップの古い同期時刻に戻すと、次の同期で復元が取り消されるため）。
+    // 復元した内容はこの端末での変更として次の同期で送られ、他の端末にも反映される
+    if (mode === 'replace') { const keep = { pin: db.settings.pin, encrypt: db.settings.encrypt, sync: db.settings.sync, ocrMode: db.settings.ocrMode, ocrUrl: db.settings.ocrUrl, ocrKey: db.settings.ocrKey }; db = normalizeDb(data); Object.assign(db.settings, keep); db.settings.encrypt = keep.encrypt && !!encKey; }
     else {
       const inc = normalizeDb(data);
-      const existing = new Set(db.entries.map(dupKey));
+      const existing = new Set(db.entries.map(dupKey)), ids = new Set(db.entries.map(e => e.id));
       let added = 0;
-      inc.entries.forEach(e => { if (!existing.has(dupKey(e))) { db.entries.push(e); added++; } });
+      inc.entries.forEach(e => { if (!ids.has(e.id) && !existing.has(dupKey(e))) { db.entries.push(e); ids.add(e.id); added++; } });
       inc.categories.expense.forEach(c => { ensureCategory('expense', c.name); c.items.forEach(it => ensureCategory('expense', c.name, it)); });
       inc.categories.income.forEach(c => { ensureCategory('income', c.name); c.items.forEach(it => ensureCategory('income', c.name, it)); });
-      inc.accounts.forEach(a => ensureAccount(a.name));
+      inc.accounts.forEach(a => { if (!db.accounts.some(x => x.name === a.name)) db.accounts.push(db.accounts.some(x => x.id === a.id) ? Object.assign({}, a, { id: uid() }) : a); }); // 初期残高・カードの設定ごと
+      db.entries.forEach(e => { [e.account, e.toAccount].forEach(n => ensureAccount(n)); });
       for (const k in inc.diary) if (!db.diary[k]) db.diary[k] = inc.diary[k];
       const planIds = new Set(db.plans.map(p => p.id)); inc.plans.forEach(p => { if (!planIds.has(p.id)) db.plans.push(p); });
       const assetNames = new Set(db.assets.map(a => a.name)); inc.assets.forEach(a => { if (!assetNames.has(a.name)) db.assets.push(a); });
@@ -3416,11 +3457,23 @@ function readCardSettings(a) {
   const prevClosing = a.card ? a.closingDay : 0;
   a.card = true;
   a.closingDay = Number(document.getElementById('m-a-closing').value) || 15;
-  if (prevClosing && prevClosing !== a.closingDay) db.entries.forEach(e => { const c = cardOfAutoPay(e.autoPay); if (c && c.a === a) a.payManual = addYm(a.payManual, c.ym); });
+  if (prevClosing && prevClosing !== a.closingDay && a.payFrom) {
+    // まだ締まっていない最初の締め月から新しい締め日にする（それより前の月は元の締め日のまま計算する）
+    const t = todayStr(), effYm = Number(t.slice(8)) <= Math.min(prevClosing, daysInMonth(t.slice(0, 7))) ? t.slice(0, 7) : addMonths(t.slice(0, 7), 1);
+    const hist = (Array.isArray(a.closeHist) && a.closeHist.length ? a.closeHist : [{ ym: a.payFrom, day: prevClosing }]).filter(h => h.ym < effYm);
+    hist.push({ ym: effYm, day: a.closingDay });
+    a.closeHist = hist;
+  }
   a.payDay = Number(document.getElementById('m-a-payday').value) || 10;
   a.payOffset = Number(document.getElementById('m-a-offset').value) === 2 ? 2 : 1;
   a.payAccount = document.getElementById('m-a-payacc').value || '';
   if (!a.payFrom) a.payFrom = todayStr().slice(0, 7);
+}
+// その締め月の締め日（締め日を変えたことがあれば、変えた月より前は元の締め日）
+function closingDayFor(a, ym) {
+  let d = a.closingDay;
+  if (Array.isArray(a.closeHist) && a.closeHist.length) { d = a.closeHist[0].day; a.closeHist.forEach(h => { if (h.ym <= ym) d = h.day; }); }
+  return d;
 }
 // 自動の引き落とし（autoPay = カードの口座ID:締め月）から、そのカードと締め月を引く
 function cardOfAutoPay(key) {
@@ -3432,13 +3485,18 @@ function addYm(list, ym) { return [...new Set((list || []).concat([ym]))].sort()
 // （手で金額を直した月 payManual はそのまま、削除した月 paySkip は作らない）
 function postCardPayments() {
   const today = todayStr(); let posted = 0, changed = 0;
+  // 保存した内容が前回の計算から変わっていなければ計算しない（画面を切り替えるたびに全件を見ないように）
+  const sig = dataVersion + ':' + today;
+  if (postCardPayments.sig === sig) return 0;
+  postCardPayments.sig = sig;
   db.accounts.filter(a => a.card && a.payAccount && a.payFrom).forEach(a => {
     const mine = db.entries.filter(e => !e.autoPay && (e.account === a.name || e.toAccount === a.name));
+    if (!mine.length) return;
     const made = new Map(); db.entries.forEach(e => { if (e.autoPay && String(e.autoPay).startsWith(a.id + ':')) made.set(String(e.autoPay).slice(a.id.length + 1), e); });
     for (let ym = a.payFrom; ym <= today.slice(0, 7); ym = addMonths(ym, 1)) {
-      const closeDate = ym + '-' + pad2(Math.min(a.closingDay, daysInMonth(ym)));
+      const closeDate = ym + '-' + pad2(Math.min(closingDayFor(a, ym), daysInMonth(ym)));
       const prevYm = addMonths(ym, -1);
-      const startDate = addDays(prevYm + '-' + pad2(Math.min(a.closingDay, daysInMonth(prevYm))), 1);
+      const startDate = addDays(prevYm + '-' + pad2(Math.min(closingDayFor(a, prevYm), daysInMonth(prevYm))), 1);
       const payYm = addMonths(ym, a.payOffset || 1);
       const payDate = payYm + '-' + pad2(Math.min(a.payDay, daysInMonth(payYm)));
       if (payDate > today) break;
@@ -3459,7 +3517,7 @@ function postCardPayments() {
         continue;
       }
       if (amount <= 0) continue;
-      db.entries.push({ id: uid(), date: payDate, type: 'transfer', category: '振替', item: '', amount, memo: a.name + ' 引き落とし（' + Number(startDate.slice(5, 7)) + '/' + Number(startDate.slice(8)) + '〜' + Number(closeDate.slice(5, 7)) + '/' + Number(closeDate.slice(8)) + '利用分）', account: a.payAccount, toAccount: a.name, autoPay: key });
+      db.entries.push({ id: safeId('p-' + a.id + '-' + ym), date: payDate, type: 'transfer', category: '振替', item: '', amount, memo: a.name + ' 引き落とし（' + Number(startDate.slice(5, 7)) + '/' + Number(startDate.slice(8)) + '〜' + Number(closeDate.slice(5, 7)) + '/' + Number(closeDate.slice(8)) + '利用分）', account: a.payAccount, toAccount: a.name, autoPay: key });
       posted++;
     }
   });
@@ -3548,26 +3606,27 @@ async function savePin(mode) {
   if (mode === 'remove') {
     if (db.settings.encrypt && !confirm('データの暗号化も解除され、暗証番号なしで読める形で保存されます。よろしいですか？')) return;
     await writeChain;
-    const wasEnc = db.settings.encrypt;
+    const snapKeep = await loadSnap();
     db.settings.pin = null; db.settings.encrypt = false; encKey = null;
-    if (wasEnc) localStorage.removeItem(SNAP_KEY);
+    await saveSnap(snapKeep);
     saveDb(); closeModal(); renderSettings(); toast('ロックを解除しました'); return;
   }
   if (mode === 'encrypt') {
     if (document.getElementById('m-p-confirm').value.trim() !== '暗号化') { toast('確認欄に「暗号化」と入力してください'); return; }
     const salt = b64.enc(crypto.getRandomValues(new Uint8Array(16)));
     const key = await deriveKey(cur, salt);
-    const prevKey = encKey, prevSalt = encSalt;
+    const prevKey = encKey, prevSalt = encSalt, snapKeep = await loadSnap();
     encKey = key; encSalt = salt; db.settings.encrypt = true;
     const ok = await writeEncrypted(JSON.stringify(db));
     if (!ok) { encKey = prevKey; encSalt = prevSalt; db.settings.encrypt = false; toast('暗号化できませんでした（保存容量を確認してください）'); return; }
-    localStorage.removeItem(SNAP_KEY); // 平文の同期スナップショットを消す（次回同期で作り直す）
+    await saveSnap(snapKeep); // 同期済みの記録も暗号化して保存し直す（平文は上書きされる）
     closeModal(); renderSettings(); toast('データを暗号化しました'); return;
   }
   if (mode === 'decrypt') {
     await writeChain;
+    const snapKeep = await loadSnap();
     db.settings.encrypt = false; encKey = null;
-    localStorage.removeItem(SNAP_KEY);
+    await saveSnap(snapKeep);
     saveDb(); closeModal(); renderSettings(); toast('暗号化をやめました'); return;
   }
   const a = document.getElementById('m-p-new').value, b = document.getElementById('m-p-new2').value;
@@ -3575,7 +3634,7 @@ async function savePin(mode) {
   if (a !== b) { toast('暗証番号が一致しません'); return; }
   const salt = uid();
   db.settings.pin = { salt, hash: await hashPin(a, salt) };
-  if (db.settings.encrypt) { encSalt = b64.enc(crypto.getRandomValues(new Uint8Array(16))); encKey = await deriveKey(a, encSalt); }
+  if (db.settings.encrypt) { const snapKeep = await loadSnap(); encSalt = b64.enc(crypto.getRandomValues(new Uint8Array(16))); encKey = await deriveKey(a, encSalt); await saveSnap(snapKeep); }
   saveDb(); closeModal(); renderSettings(); toast('暗証番号を設定しました');
 }
 let hiddenAt = null;
@@ -3605,7 +3664,7 @@ async function unlock() {
       const key = await deriveKey(pin, env.salt);
       const obj = await decryptJson(env, key);
       encKey = key; encSalt = env.salt; pendingEnvelope = null;
-      db = normalizeDb(obj); db.settings.encrypt = true;
+      db = normalizeDb(obj); db.settings.encrypt = true; lastSavedText = JSON.stringify(db);
       document.getElementById('lock').classList.remove('open'); hiddenAt = null;
       bootAfterLoad();
     } catch (e) {
@@ -3741,7 +3800,7 @@ function renderReceiptModal() {
     + '<div class="row2"><div class="field"><label>レシートの合計金額（確認用・任意）</label><input id="rc-total" class="input num" type="text" inputmode="numeric" value="' + esc(r.total) + '" oninput="updateReceiptSum()" placeholder="合計"></div>'
     + '<div class="field"><label>&nbsp;</label><div id="rc-diff" class="small" style="padding-top:12px"></div></div></div>'
     + '<div class="hint">値引きは「-100」のようにマイナスで入れると、すぐ上の品目から差し引きます。' + (out ? '外税では品目ごとに税率（食品などは8%）を選び、消費税を品目に割り振って税込で保存します。' : '') + '</div>'
-    + '<button class="btn" onclick="saveReceipt()">' + (r.editId ? 'レシートを保存し直す' : 'まとめて保存する') + '</button>';
+    + '<button class="btn modal-save" onclick="saveReceipt()">' + (r.editId ? 'レシートを保存し直す' : 'まとめて保存する') + '</button>';
   openModal(r.editId ? 'レシートを編集' : 'レシート入力', html);
   updateReceiptSum();
 }
@@ -3889,6 +3948,7 @@ async function onReceiptImage(input) {
   }
 }
 async function ocrInBrowser(canvas) {
+  if (navigator.onLine === false && typeof Tesseract === 'undefined') throw new Error('インターネットに接続していないため読み取れません（読み取りの部品と辞書は、つながっているときに読み込みます）。手で入力してください');
   setOcrStatus('OCRエンジンを読み込んでいます…（初回は日本語辞書のダウンロードに時間がかかります）');
   await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
   const worker = await Tesseract.createWorker('jpn', 1, {
@@ -3904,6 +3964,7 @@ async function ocrInBrowser(canvas) {
   } finally { await worker.terminate(); }
 }
 async function ocrViaAi(base64) {
+  if (navigator.onLine === false) throw new Error('インターネットに接続していないためAIで読み取れません。手で入力してください');
   const res = await fetch(db.settings.ocrUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -3977,12 +4038,29 @@ function parseReceiptText(text) {
 const SNAP_KEY = 'kakeibo.syncsnap.v1';
 let syncing = false, syncTimer = null, syncPending = false;
 // 使った人がない明細は従来と同じハッシュになる（既存の明細を再送しないため）
-function entryHash(e) { const h = [e.date, e.type, e.category, e.item, e.amount, e.memo, e.account, e.toAccount || '', e.store || '', e.receiptId || '', e.ruleId || '', e.ruleMonth || '', e.autoPay || '']; if (e.person) h.push(e.person); if (e.biz) h.push('biz:' + e.biz); if (e.product) h.push('p:' + e.product); return JSON.stringify(h); }
+// 53ビットのハッシュ（cyrb53）を36進数で。同期済みの記録には内容そのものでなくこれを持つ
+function shortHash(str) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+function entryHash(e) { return shortHash(entryHashText(e)); }
+function entryHashText(e) { const h = [e.date, e.type, e.category, e.item, e.amount, e.memo, e.account, e.toAccount || '', e.store || '', e.receiptId || '', e.ruleId || '', e.ruleMonth || '', e.autoPay || '']; if (e.person) h.push(e.person); if (e.biz) h.push('biz:' + e.biz); if (e.product) h.push('p:' + e.product); return JSON.stringify(h); }
 const META_SECTIONS = ['categories', 'accounts', 'budgets', 'recurring', 'favorites', 'startDay', 'members', 'goals', 'companies', 'assets'];
 const SYNC_VERSION_NEEDED = 3; // 使った人・貯金目標・事業区分に対応した sync.gs の版
 const SYNC_VERSION_ASSETS = 4; // 資産・負債に対応した sync.gs の版
 function metaSection(k) { return k === 'startDay' ? db.settings.startDay : db[k]; }
-function metaHashes() { const h = {}; META_SECTIONS.forEach(k => { h[k] = JSON.stringify(metaSection(k)); }); return h; }
+function metaHashes() { const h = {}; META_SECTIONS.forEach(k => { h[k] = shortHash(JSON.stringify(metaSection(k))); }); return h; }
+// 以前の版の同期済みの記録（内容そのもの）を短いハッシュに変換する
+function compactSnap(s) {
+  if (s.v === 2) return s;
+  for (const id in s.entries) s.entries[id] = shortHash(String(s.entries[id]));
+  for (const k in s.metaHashes) s.metaHashes[k] = shortHash(String(s.metaHashes[k]));
+  s.v = 2;
+  return s;
+}
 function applyMetaSection(k, v) {
   if (k === 'startDay') { db.settings.startDay = normalizeDb({ settings: { startDay: v } }).settings.startDay; return; }
   if (k === 'members') { db.members = sanitizeMembers(v); return; }
@@ -3990,13 +4068,31 @@ function applyMetaSection(k, v) {
   const m = normalizeDb({ [k]: v, entries: [] });
   db[k] = m[k];
 }
+// 口座の一覧を、前回そろっていた内容（base）から両方の変更を合わせる。両方で同じ口座を変えていたらこの端末の内容、
+// 削除した月・手で直した月はどちらの分も残す
+function mergeAccounts(base, mine, theirs) {
+  const B = new Map((base || []).map(a => [a.id, JSON.stringify(a)]));
+  const M = new Map((mine || []).map(a => [a.id, a])), T = new Map((theirs || []).map(a => [a.id, a]));
+  const out = [], names = new Set();
+  [...new Set([...T.keys(), ...M.keys()])].forEach(id => {
+    const m = M.get(id), t = T.get(id), b = B.get(id);
+    let r = null;
+    if (m && t) {
+      r = Object.assign({}, JSON.stringify(m) !== b ? m : t);
+      ['paySkip', 'payManual'].forEach(k => { const v = [...new Set([...(m[k] || []), ...(t[k] || [])])].sort(); if (v.length) r[k] = v; else delete r[k]; });
+    } else if (m) r = b && JSON.stringify(m) === b ? null : m; // 他の端末で削除（この端末で変えていなければ従う）
+    else if (t) r = b && JSON.stringify(t) === b ? null : t; // この端末で削除
+    if (r && !names.has(r.name)) { names.add(r.name); out.push(r); }
+  });
+  return out;
+}
 async function loadSnap() {
   try {
     let s = JSON.parse(localStorage.getItem(SNAP_KEY) || 'null');
     if (isEnvelope(s)) s = encKey ? await decryptJson(s, encKey) : null;
-    if (s && s.entries) return Object.assign({ metaHashes: {} }, s);
+    if (s && s.entries) return compactSnap(Object.assign({ metaHashes: {} }, s));
   } catch (e) {}
-  return { entries: {}, metaHashes: {} };
+  return { v: 2, entries: {}, metaHashes: {} };
 }
 function saveSnap(s) {
   const text = JSON.stringify(s);
@@ -4060,9 +4156,9 @@ async function syncNow(silent) {
   try {
     const snap = await loadSnap();
     const records = syncRecords();
-    const changed = records.filter(e => snap.entries[e.id] !== entryHash(e));
-    const current = new Set(records.map(e => e.id));
-    const deleted = Object.keys(snap.entries).filter(id => !current.has(id));
+    const before = new Map(records.map(e => [e.id, entryHash(e)])); // 送信時点の内容（通信中の変更と区別する）
+    const changed = records.filter(e => snap.entries[e.id] !== before.get(e.id));
+    const deleted = Object.keys(snap.entries).filter(id => !before.has(id));
     const hashes = metaHashes();
     const meta = {}; let metaChanged = false;
     META_SECTIONS.forEach(k => { if (hashes[k] !== snap.metaHashes[k]) { meta[k] = metaSection(k); metaChanged = true; } });
@@ -4072,8 +4168,14 @@ async function syncNow(silent) {
     const json = await res.json();
     if (!json.ok) throw new Error(json.error || '同期に失敗しました');
     const byId = new Map(db.entries.map(e => [e.id, e]));
+    // 通信中にこの端末で変えた・足した・消したもの（サーバーの内容で上書きせず、次の同期で送る）
+    const nowHash = new Map(syncRecords().map(e => [e.id, entryHash(e)]));
+    const editedDuring = id => nowHash.get(id) !== before.get(id);
+    const recvIds = new Set();
     let received = 0;
     (json.entries || []).forEach(se => {
+      if (!se || editedDuring(String(se.id))) return;
+      recvIds.add(String(se.id));
       if (se && se.type === 'diary') {
         const ds = String(se.date || ''), v = sanitizeDiaryDay({ w: se.item, t: se.memo, tp: se.store });
         if (String(se.id) === DIARY_PREFIX + ds && /^\d{4}-\d{2}-\d{2}$/.test(ds)) { if (v) db.diary[ds] = v; else delete db.diary[ds]; received++; }
@@ -4088,17 +4190,33 @@ async function syncNow(silent) {
       if (byId.has(e.id)) Object.assign(byId.get(e.id), e); else { db.entries.push(e); byId.set(e.id, e); }
       received++;
     });
-    const delSet = new Set(json.deleted || []);
+    const delSet = new Set((json.deleted || []).map(String).filter(id => !editedDuring(id)));
     if (delSet.size) {
       db.entries = db.entries.filter(e => !delSet.has(e.id));
       delSet.forEach(id => { id = String(id); if (id.startsWith(DIARY_PREFIX)) delete db.diary[id.slice(DIARY_PREFIX.length)]; });
       if ([...delSet].some(id => String(id).startsWith(PLAN_PREFIX))) db.plans = db.plans.filter(p => !delSet.has(p.id));
     }
     let metaReceived = false;
+    const recvMeta = new Set(), mergedMeta = new Set(), metaNow = metaHashes();
     if (json.meta && typeof json.meta === 'object') {
-      META_SECTIONS.forEach(k => { if (k in json.meta) { applyMetaSection(k, json.meta[k]); metaReceived = true; } });
+      // 通信中にこの端末で変えた設定は上書きしない（次の同期で送る）
+      META_SECTIONS.forEach(k => {
+        if (!(k in json.meta) || metaNow[k] !== hashes[k]) return;
+        // 口座はこの端末も変えて送っていた（サーバーには他の端末の新しい内容があった）とき、口座ごとに合わせて次の同期で送り直す
+        if (k === 'accounts' && k in meta && snap.base && Array.isArray(snap.base.accounts)) { applyMetaSection(k, mergeAccounts(snap.base.accounts, meta.accounts, json.meta.accounts)); mergedMeta.add(k); }
+        else applyMetaSection(k, json.meta[k]);
+        recvMeta.add(k); metaReceived = true;
+      });
       if (metaReceived) db.entries.forEach(e => { [e.account, e.toAccount].forEach(n => ensureAccount(n)); });
     }
+    // 同期済みの記録: 前回の記録に、送った内容・受け取った内容・消した分だけを反映する
+    // （通信中の変更は記録しないので次の同期で送られる。重複として消した分は記録に残るので次の同期で削除を送る）
+    const after = new Map(syncRecords().map(e => [e.id, entryHash(e)]));
+    const next = Object.assign({}, snap.entries);
+    changed.forEach(e => { next[e.id] = before.get(e.id); });
+    deleted.forEach(id => { delete next[id]; });
+    recvIds.forEach(id => { if (after.has(id)) next[id] = after.get(id); else delete next[id]; });
+    delSet.forEach(id => { delete next[id]; });
     dedupeGenerated();
     // sync.gs を新しい版に貼り替えた直後: 古い版では保存されなかった「使った人」とメンバー一覧を送り直す
     const prevVer = c.serverVersion || 0;
@@ -4107,10 +4225,18 @@ async function syncNow(silent) {
     const upgradedAssets = prevVer > 0 && prevVer < SYNC_VERSION_ASSETS && c.serverVersion >= SYNC_VERSION_ASSETS;
     c.lastSyncAt = Number(json.serverTime) || Date.now();
     c.lastResult = 'ok';
-    const mh = metaHashes(); if (upgraded) { delete mh.members; delete mh.goals; delete mh.companies; }
+    const metaAfter = metaHashes(), mh = {};
+    META_SECTIONS.forEach(k => { const h = mergedMeta.has(k) ? shortHash(JSON.stringify(json.meta[k])) : recvMeta.has(k) ? metaAfter[k] : k in meta ? hashes[k] : snap.metaHashes[k]; if (h !== undefined) mh[k] = h; });
+    // 口座の設定の、サーバーと一致している内容（次に両方で変えたときの合わせ方の基準）
+    const base = Object.assign({}, snap.base);
+    if (mergedMeta.has('accounts')) base.accounts = json.meta.accounts; else if (recvMeta.has('accounts')) base.accounts = db.accounts; else if ('accounts' in meta) base.accounts = meta.accounts;
+    if (upgraded) { delete mh.members; delete mh.goals; delete mh.companies; db.entries.forEach(e => { if (e.person || e.biz) delete next[e.id]; }); }
     if (upgradedAssets) delete mh.assets; // 古い版の間に送っても保存されなかった資産・負債を送り直す
-    saveSnap({ entries: Object.fromEntries(syncRecords().filter(e => !(upgraded && (e.person || e.biz))).map(e => [e.id, entryHash(e)])), metaHashes: mh });
-    if (upgraded || upgradedAssets) syncPending = true;
+    saveSnap({ v: 2, entries: next, metaHashes: mh, base });
+    // まだ送っていない変更があれば続けてもう一度同期する
+    const mhNow = metaHashes();
+    const finalRecs = syncRecords(), finalIds = new Set(finalRecs.map(e => e.id));
+    if (finalRecs.some(e => next[e.id] !== entryHash(e)) || Object.keys(next).some(id => !finalIds.has(id)) || META_SECTIONS.some(k => mh[k] !== mhNow[k])) syncPending = true;
     saveDb(true);
     if (received || delSet.size || metaReceived) { ui.month = ui.month || currentPeriod(); render(); }
     renderSyncStatus();
@@ -4145,6 +4271,16 @@ document.addEventListener('DOMContentLoaded', () => {
   } else bootAfterLoad();
   initLock();
   window.__kakeiboBooted = true; // 救出画面を出さない合図（ここまで来れば起動成功）
+  if (window.visualViewport) {
+    const vv = window.visualViewport, onVV = () => document.body.classList.toggle('kb-open', vv.height < window.innerHeight * 0.72);
+    vv.addEventListener('resize', onVV);
+  }
+  linkLabels(document);
+  // role="button" の行・マスもキーボード（Enter・スペース）で押せるように
+  document.addEventListener('keydown', ev => {
+    const t = ev.target;
+    if ((ev.key === 'Enter' || ev.key === ' ') && t && t.getAttribute && t.getAttribute('role') === 'button' && t.tagName !== 'BUTTON') { ev.preventDefault(); t.click(); }
+  });
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(v => { ui.persisted = !!v; }).catch(() => {});
   if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => render());
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
