@@ -858,6 +858,8 @@ const DEFAULT_CATEGORIES = {
 const YM_RE = /^\d{4}-\d{2}$/;
 // 日記の天気（loadDb より前に定義する）
 const WEATHERS = [['sun', '☀️', '晴れ'], ['cloud', '☁️', 'くもり'], ['rain', '☔', '雨'], ['snow', '⛄', '雪']];
+// 予定のくり返し（loadDb より前に定義する。起動時の読み込みで使うため）
+const PLAN_REPEATS = [['', 'くり返さない'], ['weekly', '毎週'], ['monthly', '毎月'], ['yearly', '毎年']];
 // 事業の経費を分ける会社（設定で変更できる）
 const DEFAULT_ACCOUNTS = [{ name: '現金', initial: 0 }, { name: '銀行口座', initial: 0 }, { name: 'クレジットカード', initial: 0 }];
 
@@ -1011,7 +1013,6 @@ function sanitizeAsset(a) {
 }
 // 予定: 日付・時刻（任意）・内容
 // repeat: 繰り返し（毎週・毎月・毎年）。skip: 繰り返しのうち「この日だけ削除」した日
-const PLAN_REPEATS = [['', 'くり返さない'], ['weekly', '毎週'], ['monthly', '毎月'], ['yearly', '毎年']];
 function sanitizePlan(p) {
   if (!p || !/^\d{4}-\d{2}-\d{2}$/.test(String(p.date || '')) || !String(p.text || '').trim()) return null;
   const id = String(p.id || ''), time = String(p.time || '');
