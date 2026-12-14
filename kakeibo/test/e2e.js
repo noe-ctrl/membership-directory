@@ -1051,11 +1051,19 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
       db.accounts.push({ id: uid(), name: 'テストカード', initial: 0, card: true, closingDay: 15, payDay: 10, payOffset: 1, payAccount: '銀行口座', payFrom: ym });
       db.budgets.overrides[ym] = { total: 1000, categories: { '食費': 500 } };
       db.favorites.push({ id: uid(), name: 'お気に入り', type: 'expense', category: '食費', item: '', amount: 100, memo: '', account: '' });
+      // 後から足した種類のデータ（予定・くり返しの予定・資産と負債・気温・締め日の履歴・貯金目標）も含める
+      db.plans.push(sanitizePlan({ date: todayStr(), text: '再起動テストの予定' }), sanitizePlan({ date: todayStr(), text: '毎週の予定', repeat: 'weekly', skip: [addDays(todayStr(), 7)] }));
+      db.assets.push(sanitizeAsset({ name: '再起動テストの資産', values: [{ d: todayStr(), v: 1000 }] }));
+      db.diary['2020-01-01'] = { w: 'sun', t: '', tp: '12.5' };
+      const c = db.accounts.find(a => a.name === 'テストカード'); c.closeHist = [{ ym: ym, day: 15 }]; c.paySkip = [ym]; c.payManual = [ym];
+      db.goals.push(sanitizeGoal({ name: '再起動テストの目標', target: 10000, deadline: addMonths(ym, 6) }));
       saveDb(true);
     }, thisYm);
     await ux.reload();
     const booted = await ux.waitForSelector('#view-input.active', { timeout: 5000 }).then(() => true, () => false);
-    check('全種類のデータがある状態で再起動できる（定期収支など）', booted && (await ux.evaluate(() => db.recurring.length === 1 && Object.keys(db.diary).length === 1)), ux.errors.join(' / '));
+    check('全種類のデータがある状態で再起動できる（定期収支など）', booted && (await ux.evaluate(() => db.recurring.length === 1 && Object.keys(db.diary).length === 2)), ux.errors.join(' / '));
+    check('全種類のデータがある状態で再起動できる（予定・資産・目標など）', booted && (await ux.evaluate(() => db.plans.length === 2 && db.plans.some(p => p.repeat === 'weekly') && db.assets.length === 1 && db.goals.some(g => g.name === '再起動テストの目標') && !!db.accounts.find(a => a.name === 'テストカード').closeHist)), ux.errors.join(' / '));
+    await ux.evaluate(() => { db.plans = []; db.assets = []; delete db.diary['2020-01-01']; db.goals = db.goals.filter(g => g.name !== '再起動テストの目標'); saveDb(true); render(); }); // 以降のテストに影響しないように
     // カレンダーの金額表示（320pxでもマスに収まる・1万以上は100円単位）
     const calAmt = await ux.evaluate(() => {
       const ym = currentPeriod(); [9999, 10320, 123456, 1234567].forEach((a, i) => db.entries.push({ id: uid(), date: ym + '-1' + i, type: 'expense', category: '食費', item: 'cal', amount: a, memo: '', account: '' }));
