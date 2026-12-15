@@ -1,6 +1,6 @@
 /* オフライン用 Service Worker：ネットワーク優先。3秒たっても応答がなければキャッシュを返し（電波が弱いときに待たせない）、
    届いた応答は次回のためにキャッシュしておく。つながらないときもキャッシュを返す */
-const CACHE = 'kakeibo-v17';
+const CACHE = 'kakeibo-v18';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 const TIMEOUT = 3000;
 

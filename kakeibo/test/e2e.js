@@ -539,7 +539,7 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     await page.click('[data-view=input]');
     await page.click('#type-exp'); await page.click('#receipt-top-btn');
     await page.waitForSelector('#rc-lines');
-    let [fcR] = await Promise.all([page.waitForEvent('filechooser'), page.click('text=レシートを読み取る')]);
+    let [fcR] = await Promise.all([page.waitForEvent('filechooser'), page.click('text=写真から読み取る')]);
     await fcR.setFiles(pngPath); await wait(800);
     check('AI読み取り: 合言葉が違うと拒否', (await text(page, '#ocr-status')).includes('合言葉'), await text(page, '#ocr-status'));
     await page.click('.modal-close');
@@ -548,7 +548,7 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     await page.click('[data-view=input]');
     await page.click('#type-exp'); await page.click('#receipt-top-btn');
     await page.waitForSelector('#rc-lines');
-    [fcR] = await Promise.all([page.waitForEvent('filechooser'), page.click('text=レシートを読み取る')]);
+    [fcR] = await Promise.all([page.waitForEvent('filechooser'), page.click('text=写真から読み取る')]);
     await fcR.setFiles(pngPath); await wait(800);
     const rcStore = await page.inputValue('#rc-store');
     const rcItems = await page.$$eval('#rc-lines .rc-prod', l => l.map(i => i.value));
@@ -887,6 +887,53 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     check('明細の行をキーボードで開ける', await sm.evaluate(() => { const r = document.querySelector('#list-body .entry'); r.focus(); r.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return document.getElementById('modal').classList.contains('open') && r.getAttribute('role') === 'button'; }));
     check('スマホでの使い勝手: JSエラーなし', sm.errors.length === 0, sm.errors.join(' / '));
     await sm.context().close();
+
+    // ── Android の戻る操作・CSV取り込みのずれ・定期収支の再開・レシート写真 ──
+    const bk = await newPage(browser);
+    const url0 = bk.url();
+    await bk.click('#bulk-top-btn'); await bk.waitForSelector('#b-amount-0'); await bk.fill('#b-amount-0', '777');
+    await bk.evaluate(() => { window.confirm = () => false; });
+    await bk.goBack(); await wait(150);
+    check('戻る: 入力途中の画面は確認して残す（アプリを閉じない）', bk.url() === url0 && (await bk.evaluate(() => document.getElementById('modal').classList.contains('open'))), bk.url());
+    await bk.evaluate(() => { window.confirm = () => true; });
+    await bk.goBack(); await wait(150);
+    check('戻る: 確認したら画面を閉じる', bk.url() === url0 && !(await bk.evaluate(() => document.getElementById('modal').classList.contains('open'))));
+    await bk.click('[data-view=list]'); await bk.goBack(); await wait(150);
+    check('戻る: ほかの画面からは入力画面へ', bk.url() === url0 && (await bk.evaluate(() => ui.view)) === 'input');
+    await bk.evaluate(() => openCalc('in-amount')); await bk.goBack(); await wait(150);
+    check('戻る: 電卓を閉じる', bk.url() === url0 && !(await bk.evaluate(() => document.getElementById('calc').classList.contains('open'))));
+    await bk.goBack(); await wait(150);
+    check('戻る: 入力画面では「もう一度戻ると閉じます」と案内', bk.url() === url0 && (await text(bk, '#toast')).includes('もう一度戻ると'), await text(bk, '#toast'));
+    // CSV取り込み
+    const imp2 = (csv, mapFix) => bk.evaluate(([csv, mapFix]) => {
+      const rows = parseCsv(csv);
+      importState = { name: 't.csv', rows, hasHeader: true, map: Object.assign(guessColumns(rows[0]), mapFix || {}), typeMode: null, skipDup: false };
+      importState.typeMode = defaultTypeMode();
+      const r = buildImportEntries();
+      return { mode: importState.typeMode, list: r.entries.map(e => e.type + ':' + e.category + ':' + e.amount + ':' + (e.account || '') + ':' + (e.memo || '')), bad: r.bad.length };
+    }, [csv, mapFix]);
+    const tsv = await imp2('日付\t分類\t金額\t支払方法\n2026/1/5\t食費\t1,980\t現金\n');
+    check('CSV: タブ区切りの「1,980」を1980円として読む', tsv.list[0] === 'expense:食費:1980:現金:', JSON.stringify(tsv));
+    const qt = await imp2('日付,分類,金額,メモ\n2026/1/6,食費,200,27" モニター\n2026/1/7,食費,300,次の行\n');
+    check('CSV: 値の途中の「"」で次の行を飲み込まない', qt.list.length === 2 && qt.list[0].endsWith('27" モニター') && qt.list[1].endsWith('次の行'), JSON.stringify(qt));
+    const rf = await imp2('日付,分類,金額\n2026/1/1,食費,1000\n2026/1/2,食費,2000\n2026/1/3,食費,-300\n');
+    check('CSV: 返金が少しあるだけの支出のファイルを収入にしない', rf.mode === 'category' && rf.list.join('|') === 'expense:食費:1000::|expense:食費:2000::|income:食費:300::', JSON.stringify(rf));
+    const tc = await imp2('日付,分類,収入,支出\n2026/1/1,食費,,1000\n2026/1/2,食費,,-500\n');
+    check('CSV: 支出欄のマイナス（返金）は収入として取り込む', tc.mode === 'twocol' && tc.list[1] === 'income:食費:500::', JSON.stringify(tc));
+    await bk.evaluate(() => { importState = null; });
+    // 止めていた定期収支を再開
+    await bk.evaluate(() => { const cur = todayStr().slice(0, 7); db.recurring.push(sanitizeRule({ id: 'rpause', type: 'expense', category: '通信費', item: '', amount: 3000, memo: '再開テスト', day: 1, startMonth: addMonths(cur, -8), lastPosted: addMonths(cur, -6), enabled: false, account: '' })); saveDb(true); });
+    await bk.evaluate(() => { window.confirm = () => false; openRecurring('rpause'); });
+    await bk.waitForSelector('#m-r-enabled'); await bk.check('#m-r-enabled');
+    await bk.click('#modal-box button:has-text("保存する")'); await wait(150);
+    const rr = await bk.evaluate(() => ({ n: db.entries.filter(e => e.ruleId === 'rpause').length, months: db.entries.filter(e => e.ruleId === 'rpause').map(e => e.ruleMonth) }));
+    check('定期収支: 再開しても止めていた月の分はまとめて作らない（選べる）', rr.n === 1 && rr.months[0] === (await bk.evaluate(() => todayStr().slice(0, 7))), JSON.stringify(rr));
+    // レシート: 撮影と写真から、両方選べる
+    await bk.evaluate(() => { window.confirm = () => true; openReceipt(); }); await bk.waitForSelector('#rc-total');
+    const caps = await bk.evaluate(() => [...document.querySelectorAll('#modal-box input[type=file]')].map(i => i.hasAttribute('capture')));
+    check('レシート: 撮影と写真からの読み取りの両方', caps.length === 2 && caps.includes(true) && caps.includes(false), JSON.stringify(caps));
+    check('戻る操作・CSV・定期収支・レシート: JSエラーなし', bk.errors.length === 0, bk.errors.join(' / '));
+    await bk.context().close();
 
     // ── データを失わないための案内 ──
     const ios = await newPage(browser, { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1' });

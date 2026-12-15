@@ -653,7 +653,7 @@
         <button class="btn secondary sm" onclick="exportJson()">JSONバックアップを保存</button>
         <button class="btn secondary sm" onclick="exportCsv('all')">全データをCSVで保存</button>
         <button class="btn secondary sm" onclick="exportCsv('month')">表示中の月をCSVで保存</button>
-        <label class="btn secondary sm file-btn">JSONバックアップを復元<input type="file" accept=".json,application/json" onchange="onRestoreFile(this)"></label>
+        <label class="btn secondary sm file-btn">JSONバックアップを復元<input type="file" accept=".json,application/json,text/plain,application/octet-stream" onchange="onRestoreFile(this)"></label>
       </div>
       <div class="hint">データはこの端末のブラウザ内（localStorage）にのみ保存されます。機種変更やブラウザのデータ削除に備えて、定期的にJSONバックアップを保存してください。</div>
       <div class="hint" id="storage-usage"></div>
@@ -676,7 +676,7 @@
         既に登録済みの同じ内容の行は重複として除外できます。
       </div>
       <div class="btn-row">
-        <label class="btn file-btn" style="margin-top:0">CSVファイルを選ぶ<input type="file" accept=".csv,.txt,text/csv,text/plain" onchange="onImportFile(this)"></label>
+        <label class="btn file-btn" style="margin-top:0">CSVファイルを選ぶ<input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain,text/comma-separated-values,text/tab-separated-values,application/csv,application/vnd.ms-excel,application/octet-stream" onchange="onImportFile(this)"></label>
       </div>
       <div id="import-undo"></div>
     </details>
@@ -764,7 +764,7 @@
   </div>
 </div>
 
-<div id="modal" class="modal" onclick="if(event.target===this) closeModal()">
+<div id="modal" class="modal" onclick="if(event.target===this) requestCloseModal()">
   <div class="modal-box" id="modal-box"></div>
 </div>
 <div id="toast"></div>
@@ -2869,6 +2869,10 @@ function saveRecurring(id) {
     enabled: document.getElementById('m-r-enabled').checked
   };
   let r = id ? db.recurring.find(x => x.id === id) : null;
+  if (r && r.enabled === false && data.enabled) {
+    const cur = todayStr().slice(0, 7), from = r.lastPosted ? addMonths(r.lastPosted, 1) : (data.startMonth || cur);
+    if (from < cur && !confirm('停止していた間（' + fmtMonth(from) + '〜' + fmtMonth(addMonths(cur, -1)) + '）の分も自動で入力しますか？\n\n「OK」= その分も入力する\n「キャンセル」= 今月の分から入力する')) data.lastPosted = addMonths(cur, -1);
+  }
   if (r) {
     Object.assign(r, data);
     if (r.lastPosted && r.lastPosted < r.startMonth) r.lastPosted = null;
@@ -3004,6 +3008,30 @@ function linkLabels(root) {
   });
 }
 function closeModal() { document.getElementById('modal').classList.remove('open'); importState = null; }
+// 入力途中の内容がある画面（レシート・一覧入力など）は、閉じる前に確かめる
+function modalDirty() {
+  const box = document.getElementById('modal-box');
+  if (!document.getElementById('modal').classList.contains('open')) return false;
+  if (box.querySelector('#rc-total') && typeof receipt !== 'undefined' && receipt && receipt.lines.some(l => l.amount || l.product)) return true;
+  return [...box.querySelectorAll('input:not([type=file]):not([type=checkbox]):not([type=radio]), textarea')].some(el => el.value !== el.defaultValue);
+}
+function requestCloseModal() {
+  if (modalDirty() && !confirm('入力中の内容は保存されていません。閉じてもよいですか？')) return false;
+  closeModal(); return true;
+}
+// 戻る操作（Android の戻るボタン・ジェスチャー）: 電卓 → 開いている画面 → 入力画面 の順に戻す。
+// 入力画面で何も開いていないときだけ、もう一度戻るとアプリを閉じる
+let backArmed = false;
+function armBack() { if (!backArmed) { try { history.pushState({ kakeibo: 1 }, ''); backArmed = true; } catch (e) {} } }
+function onBack() {
+  backArmed = false;
+  if (calcTarget) { closeCalc(); armBack(); return; }
+  if (document.getElementById('modal').classList.contains('open')) { requestCloseModal(); armBack(); return; }
+  if (document.getElementById('lock') && document.getElementById('lock').classList.contains('open')) { armBack(); return; }
+  if (ui.view !== 'input') { showView('input'); armBack(); return; }
+  toast('もう一度戻るとアプリを閉じます');
+  clearTimeout(onBack.t); onBack.t = setTimeout(armBack, 2500); // しばらくしたら、また戻る操作を受け止める
+}
 
 /* ─── 電卓パレット ───────────────────── */
 let calcTarget = null, calcExpr = '';
@@ -3083,18 +3111,30 @@ function parseDate(v) {
   if (d > new Date(y, mo, 0).getDate()) return null;
   return ymd(y, mo, d);
 }
+// 最初の行（引用符の外）でタブとカンマの多い方を区切り文字にする
+function detectDelimiter(text) {
+  let tabs = 0, commas = 0, q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') q = !q;
+    else if (!q && (c === '\n' || c === '\r')) { if (tabs || commas) break; }
+    else if (!q && c === '\t') tabs++;
+    else if (!q && c === ',') commas++;
+  }
+  return tabs > commas ? '\t' : ',';
+}
 function parseCsv(text) {
-  const rows = []; let row = [], field = '', q = false;
+  const rows = [], delim = detectDelimiter(text); let row = [], field = '', q = false, quoted = false;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (q) {
       if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else q = false; }
       else field += c;
-    } else if (c === '"') q = true;
-    else if (c === ',' || c === '\t') { row.push(field); field = ''; }
+    } else if (c === '"' && field === '' && !quoted) { q = true; quoted = true; } // 値の始まりの " だけを引用符として扱う
+    else if (c === delim) { row.push(field); field = ''; quoted = false; }
     else if (c === '\n' || c === '\r') {
       if (c === '\r' && text[i + 1] === '\n') i++;
-      row.push(field); field = '';
+      row.push(field); field = ''; quoted = false;
       if (row.some(x => x.trim() !== '')) rows.push(row);
       row = [];
     } else field += c;
@@ -3178,8 +3218,11 @@ function defaultTypeMode() {
   if (m.type != null) return 'column';
   if (m.income != null && m.expense != null) return 'twocol';
   if (m.amount != null) {
-    const body = s.rows.slice(s.hasHeader ? 1 : 0);
-    if (body.some(r => { const a = parseAmount(r[m.amount]); return a != null && a < 0; })) return 'sign';
+    const body = s.rows.slice(s.hasHeader ? 1 : 0), amts = body.map(r => parseAmount(r[m.amount])).filter(a => a != null && a !== 0);
+    const neg = amts.filter(a => a < 0).length;
+    // マイナスが半分以上あるとき（銀行の明細のように支出がマイナスで並ぶファイル）だけ「マイナス＝支出・プラス＝収入」とみなす。
+    // 返金が何件かあるだけの支出のファイルを、収入として取り込まないように
+    if (amts.length && neg / amts.length >= 0.5) return 'sign';
   }
   return 'category';
 }
@@ -3210,7 +3253,7 @@ function buildImportEntries() {
     let type = 'expense', amount = null;
     if (s.typeMode === 'twocol') {
       const inc = parseAmount(col(r, 'income')), ex = parseAmount(col(r, 'expense'));
-      if (inc) { type = 'income'; amount = Math.abs(inc); } else if (ex) { type = 'expense'; amount = Math.abs(ex); }
+      if (inc) { type = inc < 0 ? 'expense' : 'income'; amount = Math.abs(inc); } else if (ex) { type = ex < 0 ? 'income' : 'expense'; amount = Math.abs(ex); }
     } else {
       amount = parseAmount(col(r, 'amount'));
       if (s.typeMode === 'column') {
@@ -3223,6 +3266,8 @@ function buildImportEntries() {
       } else if (s.typeMode === 'category') {
         type = inferTypeFromCategory(col(r, 'category') || col(r, 'item'));
       } else if (s.typeMode === 'income') type = 'income';
+      // 種別が決まっていてマイナスの金額は、返金・取り消しとして逆の種別にする（振替はそのまま）
+      if (amount != null && amount < 0 && s.typeMode !== 'sign' && s.typeMode !== 'signrev' && type !== 'transfer') type = type === 'income' ? 'expense' : 'income';
       if (amount != null) amount = Math.abs(amount);
     }
     if (!date || !amount) { bad.push({ line: i + 1 + (s.hasHeader ? 1 : 0), reason: !date ? '日付が読めません' : '金額が読めません' }); return; }
@@ -3770,7 +3815,8 @@ function computeReceipt(r) {
 function renderReceiptModal() {
   const r = receipt; if (!r) return;
   const out = r.taxMode === 'out';
-  const ocrBtn = '<label class="btn secondary sm file-btn">📷 レシートを読み取る<input type="file" accept="image/*" capture="environment" onchange="onReceiptImage(this)"></label>';
+  const ocrBtn = '<label class="btn secondary sm file-btn">📷 撮影して読み取る<input type="file" accept="image/*" capture="environment" onchange="onReceiptImage(this)"></label>'
+    + '<label class="btn secondary sm file-btn">🖼 写真から読み取る<input type="file" accept="image/*" onchange="onReceiptImage(this)"></label>';
   let html = '<div class="row2"><div class="field"><label>日付</label><input id="rc-date" class="input" type="date" value="' + esc(r.date) + '"></div>'
     + '<div class="field"><label>お店</label><input id="rc-store" class="input" list="rc-stores" value="' + esc(r.store) + '" placeholder="例: ○○スーパー"><datalist id="rc-stores">' + knownStores().map(x => '<option value="' + esc(x) + '"></option>').join('') + '</datalist></div></div>'
     + '<div class="row2"><div class="field"><label>支払方法・口座</label><select id="rc-account" class="select">' + accountOptions(r.account, true) + '</select></div>'
@@ -4277,6 +4323,8 @@ document.addEventListener('DOMContentLoaded', () => {
     vv.addEventListener('resize', onVV);
   }
   linkLabels(document);
+  window.addEventListener('popstate', onBack);
+  armBack();
   // role="button" の行・マスもキーボード（Enter・スペース）で押せるように
   document.addEventListener('keydown', ev => {
     const t = ev.target;
