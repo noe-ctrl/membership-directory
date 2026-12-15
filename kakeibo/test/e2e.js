@@ -935,6 +935,53 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     check('戻る操作・CSV・定期収支・レシート: JSエラーなし', bk.errors.length === 0, bk.errors.join(' / '));
     await bk.context().close();
 
+    // ── レシートの読み取り・入力の手間・バックアップの中身・大きなデータの同期 ──
+    const mdX = await newPage(browser);
+    const prX = await mdX.evaluate(() => parseReceiptText(['スーパーテスト', '2026/12/01', 'キャベツ ¥1.280', '2コX単98', 'ヨーグルト 196', 'ｸｰﾎﾟﾝ -50', '牛乳 238', '値引 -30', '合計 ¥1,634'].join('\n')));
+    check('レシート読み取り: 「1.280」を1280円、数量の行は品目にしない', prX.lines[0].amount === 1280 && !prX.lines.some(l => l.amount === 98), JSON.stringify(prX.lines));
+    check('レシート読み取り: クーポン・値引きはマイナスの行として残す', prX.lines.filter(l => l.amount < 0).map(l => l.amount).join(',') === '-50,-30' && prX.lines.reduce((s, l) => s + l.amount, 0) === prX.total, JSON.stringify(prX));
+    await mdX.evaluate(() => openReceipt()); await mdX.waitForSelector('#rc-total');
+    await mdX.evaluate(() => applyOcrResult({ date: null, store: 'AI店', total: 0, lines: [{ item: 'パン', amount: 150 }] }));
+    check('レシート読み取り: 合計0（読めなかった）は空欄のまま', (await mdX.evaluate(() => receipt.total || '')) === '');
+    check('レシート: 品目の金額欄に電卓', (await mdX.$$('#modal-box button[aria-label="電卓で入力"]')).length >= 1);
+    await mdX.evaluate(() => { receipt.lines = [Object.assign(newReceiptLine('食費'), { product: 'x', amount: 'abc' })]; });
+    check('レシート: 金額として読めない行は黙って捨てない', /金額として読めません/.test(await mdX.evaluate(() => computeReceipt(receipt).error)));
+    await mdX.evaluate(() => { window.confirm = () => true; closeModal(); receipt = null; });
+    check('金額: 「1.200」は1200円', await mdX.evaluate(() => parseAmount('1.200') === 1200 && parseAmount('1,200') === 1200 && parseAmount('12.5') === 13));
+    // 前回使った分類を覚える
+    await mdX.click('#in-cats .chip:has-text("日用品")'); await mdX.fill('#in-amount', '330'); await mdX.click('#save-btn'); await wait(100);
+    await mdX.reload(); await mdX.waitForSelector('#view-input.active');
+    check('入力: 開き直しても前回の分類が選ばれている', (await text(mdX, '#in-cats .chip.on')).includes('日用品'), await text(mdX, '#in-cats .chip.on'));
+    await mdX.click('#bulk-top-btn'); await mdX.waitForSelector('#b-amount-0');
+    check('一覧入力: 金額欄に電卓', !!(await mdX.$('.bulk-row[data-i="0"] .calc-btn')));
+    await mdX.click('.modal-close');
+    // バックアップに同期キー・AI読み取りキー・暗証番号を入れない
+    await mdX.evaluate(async () => { db.settings.sync.url = 'https://example.invalid/exec'; db.settings.sync.key = 'secret-sync-key'; db.settings.ocrKey = 'secret-ocr-key'; db.settings.pin = { salt: 's', hash: await hashPin('1234', 's') }; db.settings.sync.auto = false; saveDb(true); });
+    const [dlBX] = await Promise.all([mdX.waitForEvent('download'), mdX.evaluate(() => exportJson())]);
+    const bkTxtX = fs.readFileSync(await dlBX.path(), 'utf8'), bkObjX = JSON.parse(bkTxtX);
+    check('バックアップに同期キー・AI読み取りキー・暗証番号を入れない', !bkTxtX.includes('secret-sync-key') && !bkTxtX.includes('secret-ocr-key') && bkObjX.settings.pin === null && bkObjX.entries.length > 0 && bkObjX.settings.sync.url === 'https://example.invalid/exec', bkTxtX.slice(0, 80));
+    check('バックアップを取っても端末の設定はそのまま', await mdX.evaluate(() => db.settings.sync.key === 'secret-sync-key' && !!db.settings.pin));
+    await mdX.evaluate(() => { db.settings.pin = null; db.settings.sync = { url: '', key: '', auto: true, lastSyncAt: 0, lastResult: '', serverVersion: 0 }; db.settings.ocrKey = ''; saveDb(true); });
+    // 大きなデータの同期（1セル5万文字の上限）でシートを空にしない
+    const bgasX = await mock.start(8771);
+    const gaX = await newPage(browser), gbX = await newPage(browser);
+    const setSync3X = pg => pg.evaluate(() => { db.settings.sync = { url: 'http://127.0.0.1:8771/exec', key: 'testkey', auto: false, lastSyncAt: 0, lastResult: '', serverVersion: 0 }; saveDb(true); });
+    await setSync3X(gaX); await setSync3X(gbX);
+    await gaX.evaluate(() => {
+      for (let i = 0; i < 160; i++) db.favorites.push({ id: 'fav' + i, name: 'お気に入り' + i, type: 'expense', category: '食費', item: '', amount: 100 + i, memo: 'メモ'.repeat(200), account: '' });
+      db.entries.push({ id: 'longmemo', date: todayStr(), type: 'expense', category: '食費', item: '', amount: 1, memo: 'あ'.repeat(60000), account: '現金' }, { id: 'normal1', date: todayStr(), type: 'expense', category: '食費', item: '', amount: 2, memo: '普通', account: '現金' });
+      saveDb(true);
+    });
+    await gaX.evaluate(() => syncNow(true)); await wait(800);
+    await gbX.evaluate(() => syncNow(true)); await wait(800);
+    const grX = await gbX.evaluate(() => ({ fav: db.favorites.length, normal: db.entries.some(e => e.id === 'normal1'), long: (db.entries.find(e => e.id === 'longmemo') || {}).memo, res: db.settings.sync.lastResult }));
+    const gaResX = await gaX.evaluate(() => db.settings.sync.lastResult);
+    check('大きな設定（5万文字超）も同期できる', gaResX === 'ok' && grX.fav === 160 && grX.normal, JSON.stringify({ gaResX, fav: grX.fav, normal: grX.normal, res: grX.res }));
+    check('長すぎるメモは切り詰めて同期（シートを空にしない）', grX.long && grX.long.length === 45000, String(grX.long && grX.long.length));
+    check('レシート・入力・バックアップ・大きな同期: JSエラーなし', mdX.errors.length === 0 && gaX.errors.length === 0 && gbX.errors.length === 0, [...mdX.errors, ...gaX.errors, ...gbX.errors].join(' / '));
+    await mdX.context().close(); await gaX.context().close(); await gbX.context().close();
+    bgasX.server.close();
+
     // ── データを失わないための案内 ──
     const ios = await newPage(browser, { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1' });
     await ios.evaluate(() => { db.entries.push({ id: 'io1', date: todayStr(), type: 'expense', category: '食費', item: '', amount: 100, memo: '', account: '' }); saveDb(true); renderBackupNote(); });

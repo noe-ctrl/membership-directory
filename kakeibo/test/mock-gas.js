@@ -12,6 +12,7 @@ const http = require('http');
 function createSheet(name) {
   const sh = { name, rows: [], frozen: 0, textFmt: new Set() };
   sh.getLastRow = () => sh.rows.length;
+  sh.getLastColumn = () => sh.rows.reduce((w, r) => { let n = r.length; while (n && (r[n - 1] === '' || r[n - 1] === undefined)) n--; return Math.max(w, n); }, 0);
   sh.getMaxRows = () => Math.max(sh.rows.length, 1000);
   sh.setFrozenRows = n => { sh.frozen = n; };
   sh.getRange = (r, c, nr, nc) => ({
@@ -21,6 +22,8 @@ function createSheet(name) {
       return out;
     },
     setValues(vals) {
+      // 本物のシートと同様、50,000文字を超えるセルがあれば何も書かずにエラー
+      if (vals.some(v => v.some(x => typeof x === 'string' && x.length > 50000))) throw new Error('Your input contains more than the maximum of 50000 characters in a single cell.');
       // 本物のシートと同様、書式が「書式なしテキスト(@)」でないセルでは日付文字列を Date に自動変換する
       vals.forEach((v, i) => { const idx = r - 1 + i; while (sh.rows.length <= idx) sh.rows.push([]); v.forEach((x, j) => {
         const key = idx + ':' + (c - 1 + j);
