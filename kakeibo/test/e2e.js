@@ -982,6 +982,28 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     await mdX.context().close(); await gaX.context().close(); await gbX.context().close();
     bgasX.server.close();
 
+    // ── 和暦の日付・同じ日の同じ明細・印刷の見出し・アイコン ──
+    const lw = await newPage(browser);
+    check('日付: 令和・平成・2桁の年も読む', await lw.evaluate(() => parseDate('令和8年1月5日') === '2026-01-05' && parseDate('R8.1.5') === '2026-01-05' && parseDate('H31/4/30') === '2019-04-30' && parseDate('令和元年5月1日') === '2019-05-01' && parseDate('26/01/05') === '2026-01-05' && parseDate('2026/1/5') === '2026-01-05'));
+    const dc = await lw.evaluate(() => {
+      db.entries.push({ id: 'dc1', date: '2026-02-03', type: 'expense', category: '交通費', item: '', amount: 220, memo: '', account: '' }); saveDb(true);
+      const rows = parseCsv('日付,分類,金額\n2026/2/3,交通費,220\n2026/2/3,交通費,220\n');
+      importState = { name: 't.csv', rows, hasHeader: true, map: guessColumns(rows[0]), typeMode: 'category', skipDup: true };
+      runImport();
+      return db.entries.filter(e => e.date === '2026-02-03' && e.category === '交通費' && e.amount === 220).length;
+    });
+    check('取り込み: 登録済み1件・CSV2件の同じ明細は1件だけ取り込む', dc === 2, String(dc));
+    await lw.evaluate(() => { window.print = () => { window.__th = [...document.querySelectorAll('#print-area table')].map(t => !!t.tHead); }; ui.month = currentPeriod(); });
+    await lw.click('[data-view=report]'); await lw.click('#rep-year'); await lw.click('button:has-text("この年を印刷・PDF")');
+    check('印刷: 表の見出しの行をページごとに繰り返す（thead）', await lw.evaluate(() => (window.__th || []).length > 0 && window.__th.every(Boolean)));
+    const mf = await lw.evaluate(async () => { const m = await (await fetch('manifest.webmanifest')).json(); const ok = await Promise.all(m.icons.map(async i => (await fetch(i.src)).ok)); return { id: m.id, maskable: m.icons.some(i => i.purpose === 'maskable' && i.sizes === '512x512'), png192: m.icons.some(i => i.sizes === '192x192'), ok: ok.every(Boolean) }; });
+    check('ホーム画面のアイコン: 192・512・切り抜き用（maskable）のPNG', mf.id === './' && mf.maskable && mf.png192 && mf.ok, JSON.stringify(mf));
+    check('ダークモードの上部の帯の色', await lw.evaluate(() => document.querySelectorAll('meta[name="theme-color"]').length === 2));
+    await openSettings(lw);
+    check('共有に対応していないブラウザでは「共有」を出さない', await lw.evaluate(() => document.getElementById('share-backup-btn').style.display === (canShareFiles() ? '' : 'none')));
+    check('和暦・重複・印刷・アイコン: JSエラーなし', lw.errors.length === 0, lw.errors.join(' / '));
+    await lw.context().close();
+
     // ── データを失わないための案内 ──
     const ios = await newPage(browser, { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1' });
     await ios.evaluate(() => { db.entries.push({ id: 'io1', date: todayStr(), type: 'expense', category: '食費', item: '', amount: 100, memo: '', account: '' }); saveDb(true); renderBackupNote(); });

@@ -3,13 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f6f4ef">
+  <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#151514" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="apple-touch-icon" href="icon-192.png">
   <title>家計簿</title>
   <style>
     :root {
@@ -465,6 +466,7 @@
       #print-area .meta { color: #555; font-size: 9pt; margin-bottom: 4mm; }
       #print-area table { width: 100%; border-collapse: collapse; page-break-inside: auto; }
       #print-area tr { page-break-inside: avoid; }
+      #print-area thead { display: table-header-group; }
       #print-area th, #print-area td { border-bottom: .5pt solid #ccc; padding: 1.2mm 1.5mm; text-align: left; vertical-align: top; }
       #print-area th { background: #f2f2f2; font-size: 9pt; }
       #print-area table.ytbl th, #print-area table.ytbl td { font-size: 8.5pt; padding: .8mm 1mm; }
@@ -651,6 +653,7 @@
       <div class="card-title">バックアップ・書き出し</div>
       <div class="btn-row">
         <button class="btn secondary sm" onclick="exportJson()">JSONバックアップを保存</button>
+        <button class="btn secondary sm" id="share-backup-btn" style="display:none" onclick="shareBackup()">バックアップを共有（ドライブ・LINEなど）</button>
         <button class="btn secondary sm" onclick="exportCsv('all')">全データをCSVで保存</button>
         <button class="btn secondary sm" onclick="exportCsv('month')">表示中の月をCSVで保存</button>
         <label class="btn secondary sm file-btn">JSONバックアップを復元<input type="file" accept=".json,application/json,text/plain,application/octet-stream" onchange="onRestoreFile(this)"></label>
@@ -1783,7 +1786,7 @@ function printLedger() {
     + d.rows.map(r => '<tr><td>' + Number(r.e.date.slice(5, 7)) + '/' + Number(r.e.date.slice(8)) + '</td><td>' + esc(ledgerTitle(r.e, name)) + '</td><td class="r">' + (r.delta > 0 ? fmtYen(r.delta) : '') + '</td><td class="r">' + (r.delta < 0 ? fmtYen(-r.delta) : '') + '</td><td class="r">' + fmtYen(r.bal) + '</td></tr>').join('')
     + '<tr class="total"><td></td><td>期末残高</td><td class="r">' + fmtYen(d.inSum) + '</td><td class="r">' + fmtYen(d.outSum) + '</td><td class="r">' + fmtYen(d.closing) + '</td></tr></table>';
   document.getElementById('print-area').innerHTML = html;
-  window.print();
+  printNow();
 }
 function exportLedgerCsv() {
   if (!ui.ledger) return;
@@ -2567,6 +2570,16 @@ function printReport(kind) {
       + '</table>';
   }
   document.getElementById('print-area').innerHTML = html;
+  printNow();
+}
+
+// 印刷する表の見出しの行を thead にして、ページをまたぐときに繰り返す
+function printNow() {
+  document.querySelectorAll('#print-area table').forEach(t => {
+    if (t.tHead) return;
+    const first = t.rows[0];
+    if (first && first.querySelector('th') && !first.querySelector('td')) { const th = t.createTHead(); th.appendChild(first); }
+  });
   window.print();
 }
 
@@ -2732,6 +2745,7 @@ function renderSettings() {
     : '<button class="btn secondary sm" onclick="openPinModal(\'set\')">暗証番号を設定</button>';
 
   if (!db.entries.length) document.getElementById('fold-import').open = true; // 使い始めは移行の欄を開いておく
+  document.getElementById('share-backup-btn').style.display = canShareFiles() ? '' : 'none';
   renderStorageUsage();
  document.getElementById('company-list').innerHTML = db.companies.map((c, i) => '<div class="cat-item"><div class="n">🏢 ' + esc(c) + ' <span class="small">（' + db.entries.filter(e => e.biz === c).length + '件）</span></div>'
     + '<button class="icon-btn" title="名前を変更" onclick="renameCompany(' + i + ')">✎</button><button class="icon-btn danger" title="削除" onclick="deleteCompany(' + i + ')">×</button></div>').join('') || '<div class="small">登録されていません（家計だけで使う場合は空のままで大丈夫です）</div>';
@@ -3106,7 +3120,13 @@ function evalExpr(src) {
 }
 function calcAmount(v) { return isExpr(v) ? evalExpr(v) : parseAmount(v); }
 function parseDate(v) {
-  const s = toHalfWidth(String(v == null ? '' : v)).trim();
+  let s = toHalfWidth(String(v == null ? '' : v)).trim();
+  // 和暦（令和8年1月5日・R8.1.5・H31/4/30 など）は西暦にする
+  const era = s.match(/^(令和|平成|昭和|[RrHhSs])\s*(\d{1,2}|元)\s*[年.\/\-]\s*(\d{1,2})\s*[月.\/\-]\s*(\d{1,2})/);
+  if (era) { const base = { 令和: 2018, R: 2018, r: 2018, 平成: 1988, H: 1988, h: 1988, 昭和: 1925, S: 1925, s: 1925 }[era[1]]; s = (base + (era[2] === '元' ? 1 : +era[2])) + '/' + era[3] + '/' + era[4]; }
+  // 2桁の年（26/01/05 → 2026/01/05）
+  const yy = s.match(/^(\d{2})[\/\-.](\d{1,2})[\/\-.](\d{1,2})(?!\d)/);
+  if (yy) s = (2000 + Number(yy[1])) + '/' + yy[2] + '/' + yy[3];
   let m = s.match(/^(\d{4})[\/\-.年]\s*(\d{1,2})[\/\-.月]\s*(\d{1,2})/);
   if (!m) m = s.match(/^(\d{4})(\d{2})(\d{2})$/);
   if (!m) { const mm = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/); if (mm) m = [mm[0], mm[3], mm[1], mm[2]]; }
@@ -3290,6 +3310,11 @@ function buildImportEntries() {
   });
   return { entries: out, bad };
 }
+// 登録済みの明細と同じ内容の行を、件数を数えながら重複とみなす関数を返す（同じ日に同じ買い物を2回しても、1件は取り込む）
+function dupCounter() {
+  const left = new Map(); db.entries.forEach(e => { const k = dupKey(e); left.set(k, (left.get(k) || 0) + 1); });
+  return e => { const k = dupKey(e), n = left.get(k) || 0; if (n > 0) { left.set(k, n - 1); return true; } return false; };
+}
 function dupKey(e) { return [e.date, e.type, e.category, e.item, e.product || '', e.amount, e.memo, e.type === 'transfer' ? (e.account + '>' + e.toAccount) : ''].join('|'); }
 function renderImportModal() {
   const s = importState; if (!s) return;
@@ -3297,8 +3322,7 @@ function renderImportModal() {
   const colSel = (key, label) => '<div><label>' + label + '</label><select class="select" onchange="setImportOpt(\'' + key + '\', this.value)"><option value="">（なし）</option>'
     + header.map((h, i) => '<option value="' + i + '"' + (s.map[key] === i ? ' selected' : '') + '>' + esc(String(h).trim() || (i + 1) + '列目') + '</option>').join('') + '</select></div>';
   const built = buildImportEntries();
-  const existing = new Set(db.entries.map(dupKey));
-  const dups = s.skipDup ? built.entries.filter(e => existing.has(dupKey(e))).length : 0;
+  const dups = s.skipDup ? built.entries.filter(dupCounter()).length : 0;
   const willImport = built.entries.length - dups;
   const preview = built.entries.slice(0, 5);
   const tm = s.typeMode;
@@ -3329,10 +3353,10 @@ function renderImportModal() {
 function runImport() {
   const s = importState; if (!s) return;
   const built = buildImportEntries();
-  const existing = new Set(db.entries.map(dupKey));
+  const isDup = dupCounter();
   let added = 0, skipped = 0; const ids = [];
   built.entries.forEach(e => {
-    if (s.skipDup && existing.has(dupKey(e))) { skipped++; return; }
+    if (s.skipDup && isDup(e)) { skipped++; return; }
     if (e.type !== 'transfer') ensureCategory(e.type, e.category, e.item);
     ensureAccount(e.account); ensureAccount(e.toAccount);
     if (e.person && !db.members.includes(e.person) && db.members.length < 20) db.members.push(e.person);
@@ -3377,10 +3401,21 @@ function exportEntriesCsv(entries, base) {
   const csv = '﻿' + lines.map(r => r.map(csvCell).join(',')).join('\r\n');
   downloadFile(base + '.csv', csv, 'text/csv;charset=utf-8');
 }
-function exportJson() {
-  // 同期キー・AI読み取りキー・暗証番号は入れない（ファイルを人に渡したり、どこかに置いたりしても漏れないように。復元する端末の設定はそのまま使われる）
+// 同期キー・AI読み取りキー・暗証番号は入れない（ファイルを人に渡したり、どこかに置いたりしても漏れないように。復元する端末の設定はそのまま使われる）
+function backupJson() {
   const settings = Object.assign({}, db.settings, { pin: null, encrypt: false, ocrKey: '', sync: Object.assign({}, db.settings.sync, { key: '' }) });
-  downloadFile('kakeibo_backup_' + todayStr() + '.json', JSON.stringify(Object.assign({ exportedAt: new Date().toISOString() }, db, { settings }), null, 1), 'application/json');
+  return JSON.stringify(Object.assign({ exportedAt: new Date().toISOString() }, db, { settings }), null, 1);
+}
+function backupFile() { return new File([backupJson()], 'kakeibo_backup_' + todayStr() + '.json', { type: 'application/json' }); }
+function canShareFiles() { try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['{}'], 'x.json', { type: 'application/json' })] })); } catch (e) { return false; } }
+async function shareBackup() {
+  try {
+    await navigator.share({ files: [backupFile()], title: '家計簿のバックアップ' });
+    db.settings.lastBackupAt = Date.now(); saveDb(true); renderBackupNote(); toast('バックアップを共有しました');
+  } catch (e) { if (e && e.name !== 'AbortError') toast('共有できませんでした。「JSONバックアップを保存」を使ってください'); }
+}
+function exportJson() {
+  downloadFile('kakeibo_backup_' + todayStr() + '.json', backupJson(), 'application/json');
   db.settings.lastBackupAt = Date.now(); saveDb(true); renderBackupNote();
 }
 // 保存容量の使用量（文字数×2バイトで多めに見積もる。ブラウザの上限は約5MB）
