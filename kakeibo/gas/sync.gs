@@ -28,6 +28,8 @@ const COLS = ['id', 'date', 'type', 'category', 'item', 'amount', 'memo', 'accou
 const META_SECTIONS = ['categories', 'accounts', 'budgets', 'recurring', 'favorites', 'startDay', 'members', 'goals', 'companies', 'assets'];
 // 家計簿アプリはこの値で「使った人」（3）・「資産・負債」（4）などに対応した版かを判断する
 const SYNC_VERSION = 4;
+// Googleスプレッドシートの1セルの上限（50,000文字）より少し小さく
+const CELL_MAX = 45000;
 
 // シートが日付や数値に自動変換した値を文字列に戻す
 function asText_(v) {
@@ -82,13 +84,15 @@ function doPost(e) {
 
     if (changedSheet) {
       const out = [];
-      rows.forEach(function (o) { out.push(COLS.map(function (c) { return o[c] == null ? '' : o[c]; })); });
-      sheet.getRange(2, 1, Math.max(1, sheet.getMaxRows() - 1), COLS.length).clearContent();
+      rows.forEach(function (o) { out.push(COLS.map(function (c) { const v = o[c] == null ? '' : o[c]; return typeof v === 'string' && v.length > CELL_MAX ? v.slice(0, CELL_MAX) : v; })); });
+      // 先に新しい内容を書き、そのあとで余った行だけを消す（書き込みに失敗しても、シートが空にならないように）
       if (out.length) {
         const range = sheet.getRange(2, 1, out.length, COLS.length);
         range.setNumberFormat('@'); // 日付や "1,000" などの自動変換を防ぐ
         range.setValues(out);
       }
+      const last = sheet.getLastRow();
+      if (last > out.length + 1) sheet.getRange(out.length + 2, 1, last - out.length - 1, COLS.length).clearContent();
     }
 
     // meta（分類・口座・予算など）: セクションごとに更新時刻を持ち、他端末が先に変更したセクションはそちらを優先
@@ -142,16 +146,29 @@ function readMeta_(sh) {
   const n = sh.getLastRow();
   const res = {};
   if (n < 2) return res;
-  sh.getRange(2, 1, n - 1, 3).getValues().forEach(function (r) {
+  const width = Math.max(3, sh.getLastColumn ? sh.getLastColumn() : 3);
+  sh.getRange(2, 1, n - 1, width).getValues().forEach(function (r) {
     const k = String(r[0] || '');
-    if (META_SECTIONS.indexOf(k) >= 0 && r[1]) res[k] = { json: String(r[1]), updatedAt: Number(r[2]) || 0 };
+    if (META_SECTIONS.indexOf(k) >= 0 && r[1]) res[k] = { json: String(r[1]) + r.slice(3).map(String).join(''), updatedAt: Number(r[2]) || 0 };
   });
   return res;
 }
+// 1つのセルに入る文字数には上限（50,000文字）がある。設定のJSONは長いと4列目以降に分けて書く
 function writeMeta_(sh, meta) {
-  const rows = META_SECTIONS.filter(function (k) { return meta[k]; }).map(function (k) { return [k, meta[k].json, meta[k].updatedAt]; });
-  sh.getRange(2, 1, Math.max(1, sh.getMaxRows() - 1), 3).clearContent();
-  if (rows.length) { const r = sh.getRange(2, 1, rows.length, 3); r.setNumberFormat('@'); r.setValues(rows); }
+  const rows = META_SECTIONS.filter(function (k) { return meta[k]; }).map(function (k) {
+    const j = meta[k].json, parts = [];
+    for (let i = 0; i < j.length; i += CELL_MAX) parts.push(j.slice(i, i + CELL_MAX));
+    if (!parts.length) parts.push('');
+    return [k, parts[0], meta[k].updatedAt].concat(parts.slice(1));
+  });
+  const width = rows.reduce(function (w, r) { return Math.max(w, r.length); }, 3);
+  const prevWidth = Math.max(3, sh.getLastColumn ? sh.getLastColumn() : 3);
+  rows.forEach(function (r) { while (r.length < width) r.push(''); });
+  if (rows.length) { const r = sh.getRange(2, 1, rows.length, width); r.setNumberFormat('@'); r.setValues(rows); }
+  // 余った行・列だけを消す（先に書いてから消すので、失敗してもシートが空にならない）
+  const last = sh.getLastRow();
+  if (last > rows.length + 1) sh.getRange(rows.length + 2, 1, last - rows.length - 1, Math.max(width, prevWidth)).clearContent();
+  if (prevWidth > width && rows.length) sh.getRange(2, width + 1, rows.length, prevWidth - width).clearContent();
 }
 // 文字列の比較を一定時間で行う（ハッシュ同士を全桁比較）
 function secretEquals_(a, b) {

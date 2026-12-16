@@ -3,13 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f6f4ef">
+  <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#151514" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="家計簿">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="apple-touch-icon" href="icon-192.png">
   <title>家計簿</title>
   <style>
     :root {
@@ -465,6 +466,7 @@
       #print-area .meta { color: #555; font-size: 9pt; margin-bottom: 4mm; }
       #print-area table { width: 100%; border-collapse: collapse; page-break-inside: auto; }
       #print-area tr { page-break-inside: avoid; }
+      #print-area thead { display: table-header-group; }
       #print-area th, #print-area td { border-bottom: .5pt solid #ccc; padding: 1.2mm 1.5mm; text-align: left; vertical-align: top; }
       #print-area th { background: #f2f2f2; font-size: 9pt; }
       #print-area table.ytbl th, #print-area table.ytbl td { font-size: 8.5pt; padding: .8mm 1mm; }
@@ -517,7 +519,7 @@
         </div>
         <div class="field">
           <label>金額（円）</label>
-          <div class="amt-wrap"><button type="button" class="calc-btn" onclick="openCalc('in-amount')" aria-label="電卓で入力">🧮</button><input id="in-amount" class="input amount" type="text" inputmode="numeric" placeholder="0" autocomplete="off" title="1280+350 のような計算式も入力できます"></div>
+          <div class="amt-wrap"><button type="button" class="calc-btn" onclick="openCalc('in-amount')" aria-label="電卓で入力">🧮</button><input id="in-amount" class="input amount" type="text" inputmode="numeric" enterkeyhint="done" placeholder="0" autocomplete="off" title="1280+350 のような計算式も入力できます"></div>
         </div>
       </div>
       <div id="in-catblock">
@@ -651,9 +653,10 @@
       <div class="card-title">バックアップ・書き出し</div>
       <div class="btn-row">
         <button class="btn secondary sm" onclick="exportJson()">JSONバックアップを保存</button>
+        <button class="btn secondary sm" id="share-backup-btn" style="display:none" onclick="shareBackup()">バックアップを共有（ドライブ・LINEなど）</button>
         <button class="btn secondary sm" onclick="exportCsv('all')">全データをCSVで保存</button>
         <button class="btn secondary sm" onclick="exportCsv('month')">表示中の月をCSVで保存</button>
-        <label class="btn secondary sm file-btn">JSONバックアップを復元<input type="file" accept=".json,application/json" onchange="onRestoreFile(this)"></label>
+        <label class="btn secondary sm file-btn">JSONバックアップを復元<input type="file" accept=".json,application/json,text/plain,application/octet-stream" onchange="onRestoreFile(this)"></label>
       </div>
       <div class="hint">データはこの端末のブラウザ内（localStorage）にのみ保存されます。機種変更やブラウザのデータ削除に備えて、定期的にJSONバックアップを保存してください。</div>
       <div class="hint" id="storage-usage"></div>
@@ -676,7 +679,7 @@
         既に登録済みの同じ内容の行は重複として除外できます。
       </div>
       <div class="btn-row">
-        <label class="btn file-btn" style="margin-top:0">CSVファイルを選ぶ<input type="file" accept=".csv,.txt,text/csv,text/plain" onchange="onImportFile(this)"></label>
+        <label class="btn file-btn" style="margin-top:0">CSVファイルを選ぶ<input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain,text/comma-separated-values,text/tab-separated-values,application/csv,application/vnd.ms-excel,application/octet-stream" onchange="onImportFile(this)"></label>
       </div>
       <div id="import-undo"></div>
     </details>
@@ -764,7 +767,7 @@
   </div>
 </div>
 
-<div id="modal" class="modal" onclick="if(event.target===this) closeModal()">
+<div id="modal" class="modal" onclick="if(event.target===this) requestCloseModal()">
   <div class="modal-box" id="modal-box"></div>
 </div>
 <div id="toast"></div>
@@ -959,6 +962,7 @@ function normalizeDb(data) {
       lastPerson: String(d.settings && d.settings.lastPerson || ''),
       lastBiz: String(d.settings && d.settings.lastBiz || ''),
       lastAccount: { expense: String(d.settings && d.settings.lastAccount && d.settings.lastAccount.expense || ''), income: String(d.settings && d.settings.lastAccount && d.settings.lastAccount.income || '') },
+      lastCat: { expense: String(d.settings && d.settings.lastCat && d.settings.lastCat.expense || ''), income: String(d.settings && d.settings.lastCat && d.settings.lastCat.income || '') },
       startDay: Math.min(28, Math.max(1, Math.round(num0(d.settings && d.settings.startDay)) || 1)),
       sync: {
         url: String(d.settings && d.settings.sync && d.settings.sync.url || ''),
@@ -1400,7 +1404,7 @@ function renderInput() {
     return;
   }
   const cats = catsOf(ui.entryType);
-  if (!ui.entryCat || !cats.find(c => c.name === ui.entryCat)) ui.entryCat = cats.length ? cats[0].name : null;
+  if (!ui.entryCat || !cats.find(c => c.name === ui.entryCat)) { const last = db.settings.lastCat[ui.entryType]; ui.entryCat = cats.find(c => c.name === last) ? last : cats.length ? cats[0].name : null; } // 前回使った分類
   document.getElementById('in-cats').innerHTML = cats.map(c =>
     '<button class="chip' + (c.name === ui.entryCat ? ' on' : '') + '" onclick="pickCat(this.dataset.n)" data-n="' + esc(c.name) + '">'
     + '<span class="dot" style="background:' + catColor(ui.entryType, c.name) + '"></span>' + esc(c.name) + '</button>').join('')
@@ -1488,7 +1492,9 @@ function deleteFavorite(id) {
 function useFavorite(id) {
   const f = db.favorites.find(x => x.id === id); if (!f) return;
   fillInputForm(f);
-  document.getElementById(f.amount ? 'in-memo' : 'in-amount').focus();
+  const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  if (!f.amount) document.getElementById('in-amount').focus();
+  else if (!touch) document.getElementById('in-memo').focus();
 }
 function fillInputForm(f) {
   setEntryType(f.type === 'income' ? 'income' : 'expense');
@@ -1534,6 +1540,7 @@ function saveEntry() {
     const store = document.getElementById('in-store').value.trim(); if (store) e.store = store.slice(0, 60);
     ensureCategory(e.type, e.category);
     db.settings.lastAccount[e.type] = e.account;
+    db.settings.lastCat[e.type] = e.category;
     if (db.members.length && ui.entryPerson) e.person = ui.entryPerson;
     const biz = document.getElementById('in-biz').value; if (biz) e.biz = biz;
     db.settings.lastBiz = biz;
@@ -1779,7 +1786,7 @@ function printLedger() {
     + d.rows.map(r => '<tr><td>' + Number(r.e.date.slice(5, 7)) + '/' + Number(r.e.date.slice(8)) + '</td><td>' + esc(ledgerTitle(r.e, name)) + '</td><td class="r">' + (r.delta > 0 ? fmtYen(r.delta) : '') + '</td><td class="r">' + (r.delta < 0 ? fmtYen(-r.delta) : '') + '</td><td class="r">' + fmtYen(r.bal) + '</td></tr>').join('')
     + '<tr class="total"><td></td><td>期末残高</td><td class="r">' + fmtYen(d.inSum) + '</td><td class="r">' + fmtYen(d.outSum) + '</td><td class="r">' + fmtYen(d.closing) + '</td></tr></table>';
   document.getElementById('print-area').innerHTML = html;
-  window.print();
+  printNow();
 }
 function exportLedgerCsv() {
   if (!ui.ledger) return;
@@ -2022,7 +2029,7 @@ function bulkRowHtml(i, p) {
     + '<select id="b-type-' + i + '" class="select" onchange="bulkTypeChanged(' + i + ')" aria-label="種別">' + [['expense', '支出'], ['income', '収入'], ['transfer', '振替']].map(([k, n]) => '<option value="' + k + '"' + (type === k ? ' selected' : '') + '>' + n + '</option>').join('') + '</select>'
     + '<select id="b-cat-' + i + '" class="select" onchange="bulkCatChanged(' + i + ')" aria-label="分類"' + hide + '>' + catOptions(isTr ? 'expense' : type, cat) + '</select>'
     + '<select id="b-item-' + i + '" class="select" aria-label="項目"' + hide + '>' + itemSelectOptions(isTr ? 'expense' : type, cat, '') + '</select>'
-    + '<input id="b-amount-' + i + '" class="input amount" type="text" inputmode="numeric" placeholder="金額" autocomplete="off" aria-label="金額">'
+    + '<div class="amt-wrap"><button type="button" class="calc-btn" onclick="openCalc(\'b-amount-' + i + '\')" aria-label="電卓で入力">🧮</button><input id="b-amount-' + i + '" class="input amount" type="text" inputmode="numeric" placeholder="金額" autocomplete="off" aria-label="金額"></div>'
     + '<select id="b-account-' + i + '" class="select" aria-label="支払方法・口座（振替元）">' + accountOptions(p.account || '', true).replace('（指定なし）', isTr ? '振替元を選択' : '（指定なし）') + '</select>'
     + '<select id="b-to-' + i + '" class="select" aria-label="振替先"' + (isTr ? '' : ' style="display:none"') + '><option value="">振替先を選択</option>' + accountOptions(p.to || '', false) + '</select>'
     + (db.members.length ? '<select id="b-person-' + i + '" class="select" aria-label="使った人"' + hide + '><option value="">使った人（なし）</option>' + db.members.map(m => '<option value="' + esc(m) + '"' + (m === p.person ? ' selected' : '') + '>👤 ' + esc(m) + '</option>').join('') + '</select>' : '')
@@ -2563,6 +2570,16 @@ function printReport(kind) {
       + '</table>';
   }
   document.getElementById('print-area').innerHTML = html;
+  printNow();
+}
+
+// 印刷する表の見出しの行を thead にして、ページをまたぐときに繰り返す
+function printNow() {
+  document.querySelectorAll('#print-area table').forEach(t => {
+    if (t.tHead) return;
+    const first = t.rows[0];
+    if (first && first.querySelector('th') && !first.querySelector('td')) { const th = t.createTHead(); th.appendChild(first); }
+  });
   window.print();
 }
 
@@ -2728,6 +2745,7 @@ function renderSettings() {
     : '<button class="btn secondary sm" onclick="openPinModal(\'set\')">暗証番号を設定</button>';
 
   if (!db.entries.length) document.getElementById('fold-import').open = true; // 使い始めは移行の欄を開いておく
+  document.getElementById('share-backup-btn').style.display = canShareFiles() ? '' : 'none';
   renderStorageUsage();
  document.getElementById('company-list').innerHTML = db.companies.map((c, i) => '<div class="cat-item"><div class="n">🏢 ' + esc(c) + ' <span class="small">（' + db.entries.filter(e => e.biz === c).length + '件）</span></div>'
     + '<button class="icon-btn" title="名前を変更" onclick="renameCompany(' + i + ')">✎</button><button class="icon-btn danger" title="削除" onclick="deleteCompany(' + i + ')">×</button></div>').join('') || '<div class="small">登録されていません（家計だけで使う場合は空のままで大丈夫です）</div>';
@@ -2869,6 +2887,10 @@ function saveRecurring(id) {
     enabled: document.getElementById('m-r-enabled').checked
   };
   let r = id ? db.recurring.find(x => x.id === id) : null;
+  if (r && r.enabled === false && data.enabled) {
+    const cur = todayStr().slice(0, 7), from = r.lastPosted ? addMonths(r.lastPosted, 1) : (data.startMonth || cur);
+    if (from < cur && !confirm('停止していた間（' + fmtMonth(from) + '〜' + fmtMonth(addMonths(cur, -1)) + '）の分も自動で入力しますか？\n\n「OK」= その分も入力する\n「キャンセル」= 今月の分から入力する')) data.lastPosted = addMonths(cur, -1);
+  }
   if (r) {
     Object.assign(r, data);
     if (r.lastPosted && r.lastPosted < r.startMonth) r.lastPosted = null;
@@ -3004,6 +3026,30 @@ function linkLabels(root) {
   });
 }
 function closeModal() { document.getElementById('modal').classList.remove('open'); importState = null; }
+// 入力途中の内容がある画面（レシート・一覧入力など）は、閉じる前に確かめる
+function modalDirty() {
+  const box = document.getElementById('modal-box');
+  if (!document.getElementById('modal').classList.contains('open')) return false;
+  if (box.querySelector('#rc-total') && typeof receipt !== 'undefined' && receipt && receipt.lines.some(l => l.amount || l.product)) return true;
+  return [...box.querySelectorAll('input:not([type=file]):not([type=checkbox]):not([type=radio]), textarea')].some(el => el.value !== el.defaultValue);
+}
+function requestCloseModal() {
+  if (modalDirty() && !confirm('入力中の内容は保存されていません。閉じてもよいですか？')) return false;
+  closeModal(); return true;
+}
+// 戻る操作（Android の戻るボタン・ジェスチャー）: 電卓 → 開いている画面 → 入力画面 の順に戻す。
+// 入力画面で何も開いていないときだけ、もう一度戻るとアプリを閉じる
+let backArmed = false;
+function armBack() { if (!backArmed) { try { history.pushState({ kakeibo: 1 }, ''); backArmed = true; } catch (e) {} } }
+function onBack() {
+  backArmed = false;
+  if (calcTarget) { closeCalc(); armBack(); return; }
+  if (document.getElementById('modal').classList.contains('open')) { requestCloseModal(); armBack(); return; }
+  if (document.getElementById('lock') && document.getElementById('lock').classList.contains('open')) { armBack(); return; }
+  if (ui.view !== 'input') { showView('input'); armBack(); return; }
+  toast('もう一度戻るとアプリを閉じます');
+  clearTimeout(onBack.t); onBack.t = setTimeout(armBack, 2500); // しばらくしたら、また戻る操作を受け止める
+}
 
 /* ─── 電卓パレット ───────────────────── */
 let calcTarget = null, calcExpr = '';
@@ -3048,6 +3094,7 @@ function parseAmount(v) {
   if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
   if (/^[-−－▲△]/.test(s)) { neg = true; s = s.slice(1); }
   if (s.startsWith('+')) s = s.slice(1);
+  if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, ''); // 「1.200」は3桁区切り（円に小数はない）
   if (!/^\d+(\.\d+)?$/.test(s)) return null;
   const n = Math.round(parseFloat(s));
   return neg ? -n : n;
@@ -3073,7 +3120,13 @@ function evalExpr(src) {
 }
 function calcAmount(v) { return isExpr(v) ? evalExpr(v) : parseAmount(v); }
 function parseDate(v) {
-  const s = toHalfWidth(String(v == null ? '' : v)).trim();
+  let s = toHalfWidth(String(v == null ? '' : v)).trim();
+  // 和暦（令和8年1月5日・R8.1.5・H31/4/30 など）は西暦にする
+  const era = s.match(/^(令和|平成|昭和|[RrHhSs])\s*(\d{1,2}|元)\s*[年.\/\-]\s*(\d{1,2})\s*[月.\/\-]\s*(\d{1,2})/);
+  if (era) { const base = { 令和: 2018, R: 2018, r: 2018, 平成: 1988, H: 1988, h: 1988, 昭和: 1925, S: 1925, s: 1925 }[era[1]]; s = (base + (era[2] === '元' ? 1 : +era[2])) + '/' + era[3] + '/' + era[4]; }
+  // 2桁の年（26/01/05 → 2026/01/05）
+  const yy = s.match(/^(\d{2})[\/\-.](\d{1,2})[\/\-.](\d{1,2})(?!\d)/);
+  if (yy) s = (2000 + Number(yy[1])) + '/' + yy[2] + '/' + yy[3];
   let m = s.match(/^(\d{4})[\/\-.年]\s*(\d{1,2})[\/\-.月]\s*(\d{1,2})/);
   if (!m) m = s.match(/^(\d{4})(\d{2})(\d{2})$/);
   if (!m) { const mm = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/); if (mm) m = [mm[0], mm[3], mm[1], mm[2]]; }
@@ -3083,18 +3136,30 @@ function parseDate(v) {
   if (d > new Date(y, mo, 0).getDate()) return null;
   return ymd(y, mo, d);
 }
+// 最初の行（引用符の外）でタブとカンマの多い方を区切り文字にする
+function detectDelimiter(text) {
+  let tabs = 0, commas = 0, q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') q = !q;
+    else if (!q && (c === '\n' || c === '\r')) { if (tabs || commas) break; }
+    else if (!q && c === '\t') tabs++;
+    else if (!q && c === ',') commas++;
+  }
+  return tabs > commas ? '\t' : ',';
+}
 function parseCsv(text) {
-  const rows = []; let row = [], field = '', q = false;
+  const rows = [], delim = detectDelimiter(text); let row = [], field = '', q = false, quoted = false;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (q) {
       if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else q = false; }
       else field += c;
-    } else if (c === '"') q = true;
-    else if (c === ',' || c === '\t') { row.push(field); field = ''; }
+    } else if (c === '"' && field === '' && !quoted) { q = true; quoted = true; } // 値の始まりの " だけを引用符として扱う
+    else if (c === delim) { row.push(field); field = ''; quoted = false; }
     else if (c === '\n' || c === '\r') {
       if (c === '\r' && text[i + 1] === '\n') i++;
-      row.push(field); field = '';
+      row.push(field); field = ''; quoted = false;
       if (row.some(x => x.trim() !== '')) rows.push(row);
       row = [];
     } else field += c;
@@ -3178,8 +3243,11 @@ function defaultTypeMode() {
   if (m.type != null) return 'column';
   if (m.income != null && m.expense != null) return 'twocol';
   if (m.amount != null) {
-    const body = s.rows.slice(s.hasHeader ? 1 : 0);
-    if (body.some(r => { const a = parseAmount(r[m.amount]); return a != null && a < 0; })) return 'sign';
+    const body = s.rows.slice(s.hasHeader ? 1 : 0), amts = body.map(r => parseAmount(r[m.amount])).filter(a => a != null && a !== 0);
+    const neg = amts.filter(a => a < 0).length;
+    // マイナスが半分以上あるとき（銀行の明細のように支出がマイナスで並ぶファイル）だけ「マイナス＝支出・プラス＝収入」とみなす。
+    // 返金が何件かあるだけの支出のファイルを、収入として取り込まないように
+    if (amts.length && neg / amts.length >= 0.5) return 'sign';
   }
   return 'category';
 }
@@ -3210,7 +3278,7 @@ function buildImportEntries() {
     let type = 'expense', amount = null;
     if (s.typeMode === 'twocol') {
       const inc = parseAmount(col(r, 'income')), ex = parseAmount(col(r, 'expense'));
-      if (inc) { type = 'income'; amount = Math.abs(inc); } else if (ex) { type = 'expense'; amount = Math.abs(ex); }
+      if (inc) { type = inc < 0 ? 'expense' : 'income'; amount = Math.abs(inc); } else if (ex) { type = ex < 0 ? 'income' : 'expense'; amount = Math.abs(ex); }
     } else {
       amount = parseAmount(col(r, 'amount'));
       if (s.typeMode === 'column') {
@@ -3223,6 +3291,8 @@ function buildImportEntries() {
       } else if (s.typeMode === 'category') {
         type = inferTypeFromCategory(col(r, 'category') || col(r, 'item'));
       } else if (s.typeMode === 'income') type = 'income';
+      // 種別が決まっていてマイナスの金額は、返金・取り消しとして逆の種別にする（振替はそのまま）
+      if (amount != null && amount < 0 && s.typeMode !== 'sign' && s.typeMode !== 'signrev' && type !== 'transfer') type = type === 'income' ? 'expense' : 'income';
       if (amount != null) amount = Math.abs(amount);
     }
     if (!date || !amount) { bad.push({ line: i + 1 + (s.hasHeader ? 1 : 0), reason: !date ? '日付が読めません' : '金額が読めません' }); return; }
@@ -3240,6 +3310,11 @@ function buildImportEntries() {
   });
   return { entries: out, bad };
 }
+// 登録済みの明細と同じ内容の行を、件数を数えながら重複とみなす関数を返す（同じ日に同じ買い物を2回しても、1件は取り込む）
+function dupCounter() {
+  const left = new Map(); db.entries.forEach(e => { const k = dupKey(e); left.set(k, (left.get(k) || 0) + 1); });
+  return e => { const k = dupKey(e), n = left.get(k) || 0; if (n > 0) { left.set(k, n - 1); return true; } return false; };
+}
 function dupKey(e) { return [e.date, e.type, e.category, e.item, e.product || '', e.amount, e.memo, e.type === 'transfer' ? (e.account + '>' + e.toAccount) : ''].join('|'); }
 function renderImportModal() {
   const s = importState; if (!s) return;
@@ -3247,8 +3322,7 @@ function renderImportModal() {
   const colSel = (key, label) => '<div><label>' + label + '</label><select class="select" onchange="setImportOpt(\'' + key + '\', this.value)"><option value="">（なし）</option>'
     + header.map((h, i) => '<option value="' + i + '"' + (s.map[key] === i ? ' selected' : '') + '>' + esc(String(h).trim() || (i + 1) + '列目') + '</option>').join('') + '</select></div>';
   const built = buildImportEntries();
-  const existing = new Set(db.entries.map(dupKey));
-  const dups = s.skipDup ? built.entries.filter(e => existing.has(dupKey(e))).length : 0;
+  const dups = s.skipDup ? built.entries.filter(dupCounter()).length : 0;
   const willImport = built.entries.length - dups;
   const preview = built.entries.slice(0, 5);
   const tm = s.typeMode;
@@ -3279,10 +3353,10 @@ function renderImportModal() {
 function runImport() {
   const s = importState; if (!s) return;
   const built = buildImportEntries();
-  const existing = new Set(db.entries.map(dupKey));
+  const isDup = dupCounter();
   let added = 0, skipped = 0; const ids = [];
   built.entries.forEach(e => {
-    if (s.skipDup && existing.has(dupKey(e))) { skipped++; return; }
+    if (s.skipDup && isDup(e)) { skipped++; return; }
     if (e.type !== 'transfer') ensureCategory(e.type, e.category, e.item);
     ensureAccount(e.account); ensureAccount(e.toAccount);
     if (e.person && !db.members.includes(e.person) && db.members.length < 20) db.members.push(e.person);
@@ -3327,8 +3401,21 @@ function exportEntriesCsv(entries, base) {
   const csv = '﻿' + lines.map(r => r.map(csvCell).join(',')).join('\r\n');
   downloadFile(base + '.csv', csv, 'text/csv;charset=utf-8');
 }
+// 同期キー・AI読み取りキー・暗証番号は入れない（ファイルを人に渡したり、どこかに置いたりしても漏れないように。復元する端末の設定はそのまま使われる）
+function backupJson() {
+  const settings = Object.assign({}, db.settings, { pin: null, encrypt: false, ocrKey: '', sync: Object.assign({}, db.settings.sync, { key: '' }) });
+  return JSON.stringify(Object.assign({ exportedAt: new Date().toISOString() }, db, { settings }), null, 1);
+}
+function backupFile() { return new File([backupJson()], 'kakeibo_backup_' + todayStr() + '.json', { type: 'application/json' }); }
+function canShareFiles() { try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['{}'], 'x.json', { type: 'application/json' })] })); } catch (e) { return false; } }
+async function shareBackup() {
+  try {
+    await navigator.share({ files: [backupFile()], title: '家計簿のバックアップ' });
+    db.settings.lastBackupAt = Date.now(); saveDb(true); renderBackupNote(); toast('バックアップを共有しました');
+  } catch (e) { if (e && e.name !== 'AbortError') toast('共有できませんでした。「JSONバックアップを保存」を使ってください'); }
+}
 function exportJson() {
-  downloadFile('kakeibo_backup_' + todayStr() + '.json', JSON.stringify(Object.assign({ exportedAt: new Date().toISOString() }, db), null, 1), 'application/json');
+  downloadFile('kakeibo_backup_' + todayStr() + '.json', backupJson(), 'application/json');
   db.settings.lastBackupAt = Date.now(); saveDb(true); renderBackupNote();
 }
 // 保存容量の使用量（文字数×2バイトで多めに見積もる。ブラウザの上限は約5MB）
@@ -3736,7 +3823,9 @@ function knownStores() {
 function computeReceipt(r) {
   const out = { lines: [], subtotal: 0, groups: { 8: 0, 10: 0 }, taxes: { 8: 0, 10: 0 }, autoTax: 0, taxTotal: 0, total: 0, discounts: 0, error: '' };
   r.lines.forEach(l => {
-    const a = calcAmount(l.amount); if (!a) return;
+    const a = calcAmount(l.amount);
+    if (a == null && String(l.amount || '').trim()) { out.error = out.error || '「' + String(l.amount).trim() + '」は金額として読めません。数字で入力してください'; return; }
+    if (!a) return;
     if (a < 0) {
       const prev = out.lines[out.lines.length - 1];
       if (!prev) { out.error = '値引き（マイナス）の行は、値引きされる品目の下に入れてください'; return; }
@@ -3770,7 +3859,8 @@ function computeReceipt(r) {
 function renderReceiptModal() {
   const r = receipt; if (!r) return;
   const out = r.taxMode === 'out';
-  const ocrBtn = '<label class="btn secondary sm file-btn">📷 レシートを読み取る<input type="file" accept="image/*" capture="environment" onchange="onReceiptImage(this)"></label>';
+  const ocrBtn = '<label class="btn secondary sm file-btn">📷 撮影して読み取る<input type="file" accept="image/*" capture="environment" onchange="onReceiptImage(this)"></label>'
+    + '<label class="btn secondary sm file-btn">🖼 写真から読み取る<input type="file" accept="image/*" onchange="onReceiptImage(this)"></label>';
   let html = '<div class="row2"><div class="field"><label>日付</label><input id="rc-date" class="input" type="date" value="' + esc(r.date) + '"></div>'
     + '<div class="field"><label>お店</label><input id="rc-store" class="input" list="rc-stores" value="' + esc(r.store) + '" placeholder="例: ○○スーパー"><datalist id="rc-stores">' + knownStores().map(x => '<option value="' + esc(x) + '"></option>').join('') + '</datalist></div></div>'
     + '<div class="row2"><div class="field"><label>支払方法・口座</label><select id="rc-account" class="select">' + accountOptions(r.account, true) + '</select></div>'
@@ -3789,11 +3879,11 @@ function renderReceiptModal() {
     const disc = calcAmount(l.amount) < 0;
     html += '<div class="rc-line' + (disc ? ' disc' : '') + '" data-i="' + i + '">'
       + '<input class="input rc-prod" list="rc-products" value="' + esc(l.product) + '" placeholder="商品名（任意）" onchange="rcProductChanged(' + i + ', this.value)">'
-      + '<input class="input num rc-amt" type="text" inputmode="numeric" value="' + esc(l.amount) + '" placeholder="' + (info ? '前回' + info.amount.toLocaleString() : '金額') + '" oninput="updateReceiptSum()" onkeydown="if(event.key===\'Enter\'){event.preventDefault();addReceiptLine();}">'
+      + '<input id="rc-amt-' + i + '" class="input num rc-amt" type="text" inputmode="numeric" enterkeyhint="next" value="' + esc(l.amount) + '" placeholder="' + (info ? '前回' + info.amount.toLocaleString() : '金額') + '" oninput="updateReceiptSum()" onkeydown="if(event.key===\'Enter\'){event.preventDefault();addReceiptLine();}">'
       + '<select class="select rc-cat" onchange="rcCatChanged(' + i + ', this.value)">' + catOptions('expense', l.category) + (catsOf('expense').find(c => c.name === l.category) ? '' : '<option selected>' + esc(l.category) + '</option>') + '</select>'
       + '<select class="select rc-itemsel" onchange="receipt.lines[' + i + '].item = this.value" title="項目">' + itemSelectOptions('expense', l.category, l.item) + '</select>'
       + '<div class="rc-tools">' + (out ? '<button class="rc-rate' + (l.rate === 8 ? ' r8' : '') + '" onclick="toggleRate(' + i + ')" title="税率を切り替え">' + (l.rate === 8 ? '8%' : '10%') + '</button>' : '')
-      + '<button class="icon-btn danger" onclick="removeReceiptLine(' + i + ')" title="この行を削除">×</button></div></div>';
+      + '<button class="icon-btn" onclick="openCalc(\'rc-amt-' + i + '\')" title="電卓で入力" aria-label="電卓で入力">🧮</button><button class="icon-btn danger" onclick="removeReceiptLine(' + i + ')" title="この行を削除">×</button></div></div>';
   });
   html += '</div>'
     + '<div class="btn-row"><button class="btn secondary sm" onclick="addReceiptLine()">＋ 行を追加</button><button class="btn secondary sm" onclick="addReceiptLine(true)">－ 値引きの行</button></div>'
@@ -3985,6 +4075,7 @@ function applyOcrResult(res) {
   const r = receipt; if (!r) return;
   if (res.date) r.date = res.date;
   if (res.store) r.store = res.store;
+  if (!(res.total > 0)) res.total = null; // 合計を読めなかったとき（AIは0を返す）は空欄のまま
   if (res.total != null) r.total = String(res.total);
   r.ocrText = res.ocrText || '';
   if (res.lines.length) {
@@ -4014,10 +4105,18 @@ function parseReceiptText(text) {
     }
     const m = line.match(amtRe);
     if (m) {
-      const amount = parseAmount(m[1]);
+      // 「1.280」「1,280」の区切りは3桁区切りとして読む（円に小数はない）
+      let amount = parseAmount(m[1].replace(/[.,](?=\d{3}(?:[.,]|$))/g, ''));
       if (amount == null) continue;
       if (/小計/.test(compact)) continue;
       if (totalRe.test(compact)) { if (res.total == null && amount > 0) res.total = amount; continue; }
+      // 「2コX単98」「@98×2」のような数量・単価の行は品目にしない（金額は次の行に出る）
+      if (/\d+\s*(?:コ|個|点|本|袋)\s*[xX×*＊]\s*(?:単|@)?\s*\d|^@\s*\d+\s*[xX×*＊]|^単\s*\d/.test(compact)) continue;
+      // 値引き・クーポンはマイナスの行として残す（すぐ上の品目から差し引く）
+      if (/値引|割引|クーポン|ｸｰﾎﾟﾝ|ｸｰﾎﾞﾝ/.test(compact) || amount < 0) {
+        if (amount !== 0 && Math.abs(amount) <= 1000000 && res.lines.length && res.lines.length < 40) res.lines.push({ item: '値引き', amount: -Math.abs(amount) });
+        continue;
+      }
       if (skipRe.test(compact)) continue;
       if (amount <= 0 || amount > 1000000) continue;
       let name = line.slice(0, m.index).replace(/^[\s*※#\-・.]+|[\s*※¥\\￥\-・.]+$/g, '').replace(/^\d{1,4}\s+/, '').trim();
@@ -4029,7 +4128,7 @@ function parseReceiptText(text) {
   }
   // 合計が分かっていて品目の合計がそれを大きく超える場合は、税込表示など重複行が混ざっている可能性が高い
   if (res.total != null && res.lines.length) {
-    const sum = res.lines.reduce((s, l) => s + l.amount, 0);
+    const sum = res.lines.reduce((s, l) => s + Math.max(0, l.amount), 0);
     if (sum > res.total * 1.5) res.lines = res.lines.filter(l => l.amount !== res.total);
   }
   return res;
@@ -4277,6 +4376,8 @@ document.addEventListener('DOMContentLoaded', () => {
     vv.addEventListener('resize', onVV);
   }
   linkLabels(document);
+  window.addEventListener('popstate', onBack);
+  armBack();
   // role="button" の行・マスもキーボード（Enter・スペース）で押せるように
   document.addEventListener('keydown', ev => {
     const t = ev.target;

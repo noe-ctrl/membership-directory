@@ -1,7 +1,7 @@
 /* オフライン用 Service Worker：ネットワーク優先。3秒たっても応答がなければキャッシュを返し（電波が弱いときに待たせない）、
    届いた応答は次回のためにキャッシュしておく。つながらないときもキャッシュを返す */
-const CACHE = 'kakeibo-v17';
-const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
+const CACHE = 'kakeibo-v19';
+const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 const TIMEOUT = 3000;
 
 self.addEventListener('install', event => {

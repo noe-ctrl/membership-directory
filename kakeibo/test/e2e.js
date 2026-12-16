@@ -539,7 +539,7 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     await page.click('[data-view=input]');
     await page.click('#type-exp'); await page.click('#receipt-top-btn');
     await page.waitForSelector('#rc-lines');
-    let [fcR] = await Promise.all([page.waitForEvent('filechooser'), page.click('text=レシートを読み取る')]);
+    let [fcR] = await Promise.all([page.waitForEvent('filechooser'), page.click('text=写真から読み取る')]);
     await fcR.setFiles(pngPath); await wait(800);
     check('AI読み取り: 合言葉が違うと拒否', (await text(page, '#ocr-status')).includes('合言葉'), await text(page, '#ocr-status'));
     await page.click('.modal-close');
@@ -548,7 +548,7 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     await page.click('[data-view=input]');
     await page.click('#type-exp'); await page.click('#receipt-top-btn');
     await page.waitForSelector('#rc-lines');
-    [fcR] = await Promise.all([page.waitForEvent('filechooser'), page.click('text=レシートを読み取る')]);
+    [fcR] = await Promise.all([page.waitForEvent('filechooser'), page.click('text=写真から読み取る')]);
     await fcR.setFiles(pngPath); await wait(800);
     const rcStore = await page.inputValue('#rc-store');
     const rcItems = await page.$$eval('#rc-lines .rc-prod', l => l.map(i => i.value));
@@ -887,6 +887,122 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     check('明細の行をキーボードで開ける', await sm.evaluate(() => { const r = document.querySelector('#list-body .entry'); r.focus(); r.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return document.getElementById('modal').classList.contains('open') && r.getAttribute('role') === 'button'; }));
     check('スマホでの使い勝手: JSエラーなし', sm.errors.length === 0, sm.errors.join(' / '));
     await sm.context().close();
+
+    // ── Android の戻る操作・CSV取り込みのずれ・定期収支の再開・レシート写真 ──
+    const bk = await newPage(browser);
+    const url0 = bk.url();
+    await bk.click('#bulk-top-btn'); await bk.waitForSelector('#b-amount-0'); await bk.fill('#b-amount-0', '777');
+    await bk.evaluate(() => { window.confirm = () => false; });
+    await bk.goBack(); await wait(150);
+    check('戻る: 入力途中の画面は確認して残す（アプリを閉じない）', bk.url() === url0 && (await bk.evaluate(() => document.getElementById('modal').classList.contains('open'))), bk.url());
+    await bk.evaluate(() => { window.confirm = () => true; });
+    await bk.goBack(); await wait(150);
+    check('戻る: 確認したら画面を閉じる', bk.url() === url0 && !(await bk.evaluate(() => document.getElementById('modal').classList.contains('open'))));
+    await bk.click('[data-view=list]'); await bk.goBack(); await wait(150);
+    check('戻る: ほかの画面からは入力画面へ', bk.url() === url0 && (await bk.evaluate(() => ui.view)) === 'input');
+    await bk.evaluate(() => openCalc('in-amount')); await bk.goBack(); await wait(150);
+    check('戻る: 電卓を閉じる', bk.url() === url0 && !(await bk.evaluate(() => document.getElementById('calc').classList.contains('open'))));
+    await bk.goBack(); await wait(150);
+    check('戻る: 入力画面では「もう一度戻ると閉じます」と案内', bk.url() === url0 && (await text(bk, '#toast')).includes('もう一度戻ると'), await text(bk, '#toast'));
+    // CSV取り込み
+    const imp2 = (csv, mapFix) => bk.evaluate(([csv, mapFix]) => {
+      const rows = parseCsv(csv);
+      importState = { name: 't.csv', rows, hasHeader: true, map: Object.assign(guessColumns(rows[0]), mapFix || {}), typeMode: null, skipDup: false };
+      importState.typeMode = defaultTypeMode();
+      const r = buildImportEntries();
+      return { mode: importState.typeMode, list: r.entries.map(e => e.type + ':' + e.category + ':' + e.amount + ':' + (e.account || '') + ':' + (e.memo || '')), bad: r.bad.length };
+    }, [csv, mapFix]);
+    const tsv = await imp2('日付\t分類\t金額\t支払方法\n2026/1/5\t食費\t1,980\t現金\n');
+    check('CSV: タブ区切りの「1,980」を1980円として読む', tsv.list[0] === 'expense:食費:1980:現金:', JSON.stringify(tsv));
+    const qt = await imp2('日付,分類,金額,メモ\n2026/1/6,食費,200,27" モニター\n2026/1/7,食費,300,次の行\n');
+    check('CSV: 値の途中の「"」で次の行を飲み込まない', qt.list.length === 2 && qt.list[0].endsWith('27" モニター') && qt.list[1].endsWith('次の行'), JSON.stringify(qt));
+    const rf = await imp2('日付,分類,金額\n2026/1/1,食費,1000\n2026/1/2,食費,2000\n2026/1/3,食費,-300\n');
+    check('CSV: 返金が少しあるだけの支出のファイルを収入にしない', rf.mode === 'category' && rf.list.join('|') === 'expense:食費:1000::|expense:食費:2000::|income:食費:300::', JSON.stringify(rf));
+    const tc = await imp2('日付,分類,収入,支出\n2026/1/1,食費,,1000\n2026/1/2,食費,,-500\n');
+    check('CSV: 支出欄のマイナス（返金）は収入として取り込む', tc.mode === 'twocol' && tc.list[1] === 'income:食費:500::', JSON.stringify(tc));
+    await bk.evaluate(() => { importState = null; });
+    // 止めていた定期収支を再開
+    await bk.evaluate(() => { const cur = todayStr().slice(0, 7); db.recurring.push(sanitizeRule({ id: 'rpause', type: 'expense', category: '通信費', item: '', amount: 3000, memo: '再開テスト', day: 1, startMonth: addMonths(cur, -8), lastPosted: addMonths(cur, -6), enabled: false, account: '' })); saveDb(true); });
+    await bk.evaluate(() => { window.confirm = () => false; openRecurring('rpause'); });
+    await bk.waitForSelector('#m-r-enabled'); await bk.check('#m-r-enabled');
+    await bk.click('#modal-box button:has-text("保存する")'); await wait(150);
+    const rr = await bk.evaluate(() => ({ n: db.entries.filter(e => e.ruleId === 'rpause').length, months: db.entries.filter(e => e.ruleId === 'rpause').map(e => e.ruleMonth) }));
+    check('定期収支: 再開しても止めていた月の分はまとめて作らない（選べる）', rr.n === 1 && rr.months[0] === (await bk.evaluate(() => todayStr().slice(0, 7))), JSON.stringify(rr));
+    // レシート: 撮影と写真から、両方選べる
+    await bk.evaluate(() => { window.confirm = () => true; openReceipt(); }); await bk.waitForSelector('#rc-total');
+    const caps = await bk.evaluate(() => [...document.querySelectorAll('#modal-box input[type=file]')].map(i => i.hasAttribute('capture')));
+    check('レシート: 撮影と写真からの読み取りの両方', caps.length === 2 && caps.includes(true) && caps.includes(false), JSON.stringify(caps));
+    check('戻る操作・CSV・定期収支・レシート: JSエラーなし', bk.errors.length === 0, bk.errors.join(' / '));
+    await bk.context().close();
+
+    // ── レシートの読み取り・入力の手間・バックアップの中身・大きなデータの同期 ──
+    const mdX = await newPage(browser);
+    const prX = await mdX.evaluate(() => parseReceiptText(['スーパーテスト', '2026/12/01', 'キャベツ ¥1.280', '2コX単98', 'ヨーグルト 196', 'ｸｰﾎﾟﾝ -50', '牛乳 238', '値引 -30', '合計 ¥1,634'].join('\n')));
+    check('レシート読み取り: 「1.280」を1280円、数量の行は品目にしない', prX.lines[0].amount === 1280 && !prX.lines.some(l => l.amount === 98), JSON.stringify(prX.lines));
+    check('レシート読み取り: クーポン・値引きはマイナスの行として残す', prX.lines.filter(l => l.amount < 0).map(l => l.amount).join(',') === '-50,-30' && prX.lines.reduce((s, l) => s + l.amount, 0) === prX.total, JSON.stringify(prX));
+    await mdX.evaluate(() => openReceipt()); await mdX.waitForSelector('#rc-total');
+    await mdX.evaluate(() => applyOcrResult({ date: null, store: 'AI店', total: 0, lines: [{ item: 'パン', amount: 150 }] }));
+    check('レシート読み取り: 合計0（読めなかった）は空欄のまま', (await mdX.evaluate(() => receipt.total || '')) === '');
+    check('レシート: 品目の金額欄に電卓', (await mdX.$$('#modal-box button[aria-label="電卓で入力"]')).length >= 1);
+    await mdX.evaluate(() => { receipt.lines = [Object.assign(newReceiptLine('食費'), { product: 'x', amount: 'abc' })]; });
+    check('レシート: 金額として読めない行は黙って捨てない', /金額として読めません/.test(await mdX.evaluate(() => computeReceipt(receipt).error)));
+    await mdX.evaluate(() => { window.confirm = () => true; closeModal(); receipt = null; });
+    check('金額: 「1.200」は1200円', await mdX.evaluate(() => parseAmount('1.200') === 1200 && parseAmount('1,200') === 1200 && parseAmount('12.5') === 13));
+    // 前回使った分類を覚える
+    await mdX.click('#in-cats .chip:has-text("日用品")'); await mdX.fill('#in-amount', '330'); await mdX.click('#save-btn'); await wait(100);
+    await mdX.reload(); await mdX.waitForSelector('#view-input.active');
+    check('入力: 開き直しても前回の分類が選ばれている', (await text(mdX, '#in-cats .chip.on')).includes('日用品'), await text(mdX, '#in-cats .chip.on'));
+    await mdX.click('#bulk-top-btn'); await mdX.waitForSelector('#b-amount-0');
+    check('一覧入力: 金額欄に電卓', !!(await mdX.$('.bulk-row[data-i="0"] .calc-btn')));
+    await mdX.click('.modal-close');
+    // バックアップに同期キー・AI読み取りキー・暗証番号を入れない
+    await mdX.evaluate(async () => { db.settings.sync.url = 'https://example.invalid/exec'; db.settings.sync.key = 'secret-sync-key'; db.settings.ocrKey = 'secret-ocr-key'; db.settings.pin = { salt: 's', hash: await hashPin('1234', 's') }; db.settings.sync.auto = false; saveDb(true); });
+    const [dlBX] = await Promise.all([mdX.waitForEvent('download'), mdX.evaluate(() => exportJson())]);
+    const bkTxtX = fs.readFileSync(await dlBX.path(), 'utf8'), bkObjX = JSON.parse(bkTxtX);
+    check('バックアップに同期キー・AI読み取りキー・暗証番号を入れない', !bkTxtX.includes('secret-sync-key') && !bkTxtX.includes('secret-ocr-key') && bkObjX.settings.pin === null && bkObjX.entries.length > 0 && bkObjX.settings.sync.url === 'https://example.invalid/exec', bkTxtX.slice(0, 80));
+    check('バックアップを取っても端末の設定はそのまま', await mdX.evaluate(() => db.settings.sync.key === 'secret-sync-key' && !!db.settings.pin));
+    await mdX.evaluate(() => { db.settings.pin = null; db.settings.sync = { url: '', key: '', auto: true, lastSyncAt: 0, lastResult: '', serverVersion: 0 }; db.settings.ocrKey = ''; saveDb(true); });
+    // 大きなデータの同期（1セル5万文字の上限）でシートを空にしない
+    const bgasX = await mock.start(8771);
+    const gaX = await newPage(browser), gbX = await newPage(browser);
+    const setSync3X = pg => pg.evaluate(() => { db.settings.sync = { url: 'http://127.0.0.1:8771/exec', key: 'testkey', auto: false, lastSyncAt: 0, lastResult: '', serverVersion: 0 }; saveDb(true); });
+    await setSync3X(gaX); await setSync3X(gbX);
+    await gaX.evaluate(() => {
+      for (let i = 0; i < 160; i++) db.favorites.push({ id: 'fav' + i, name: 'お気に入り' + i, type: 'expense', category: '食費', item: '', amount: 100 + i, memo: 'メモ'.repeat(200), account: '' });
+      db.entries.push({ id: 'longmemo', date: todayStr(), type: 'expense', category: '食費', item: '', amount: 1, memo: 'あ'.repeat(60000), account: '現金' }, { id: 'normal1', date: todayStr(), type: 'expense', category: '食費', item: '', amount: 2, memo: '普通', account: '現金' });
+      saveDb(true);
+    });
+    await gaX.evaluate(() => syncNow(true)); await wait(800);
+    await gbX.evaluate(() => syncNow(true)); await wait(800);
+    const grX = await gbX.evaluate(() => ({ fav: db.favorites.length, normal: db.entries.some(e => e.id === 'normal1'), long: (db.entries.find(e => e.id === 'longmemo') || {}).memo, res: db.settings.sync.lastResult }));
+    const gaResX = await gaX.evaluate(() => db.settings.sync.lastResult);
+    check('大きな設定（5万文字超）も同期できる', gaResX === 'ok' && grX.fav === 160 && grX.normal, JSON.stringify({ gaResX, fav: grX.fav, normal: grX.normal, res: grX.res }));
+    check('長すぎるメモは切り詰めて同期（シートを空にしない）', grX.long && grX.long.length === 45000, String(grX.long && grX.long.length));
+    check('レシート・入力・バックアップ・大きな同期: JSエラーなし', mdX.errors.length === 0 && gaX.errors.length === 0 && gbX.errors.length === 0, [...mdX.errors, ...gaX.errors, ...gbX.errors].join(' / '));
+    await mdX.context().close(); await gaX.context().close(); await gbX.context().close();
+    bgasX.server.close();
+
+    // ── 和暦の日付・同じ日の同じ明細・印刷の見出し・アイコン ──
+    const lw = await newPage(browser);
+    check('日付: 令和・平成・2桁の年も読む', await lw.evaluate(() => parseDate('令和8年1月5日') === '2026-01-05' && parseDate('R8.1.5') === '2026-01-05' && parseDate('H31/4/30') === '2019-04-30' && parseDate('令和元年5月1日') === '2019-05-01' && parseDate('26/01/05') === '2026-01-05' && parseDate('2026/1/5') === '2026-01-05'));
+    const dc = await lw.evaluate(() => {
+      db.entries.push({ id: 'dc1', date: '2026-02-03', type: 'expense', category: '交通費', item: '', amount: 220, memo: '', account: '' }); saveDb(true);
+      const rows = parseCsv('日付,分類,金額\n2026/2/3,交通費,220\n2026/2/3,交通費,220\n');
+      importState = { name: 't.csv', rows, hasHeader: true, map: guessColumns(rows[0]), typeMode: 'category', skipDup: true };
+      runImport();
+      return db.entries.filter(e => e.date === '2026-02-03' && e.category === '交通費' && e.amount === 220).length;
+    });
+    check('取り込み: 登録済み1件・CSV2件の同じ明細は1件だけ取り込む', dc === 2, String(dc));
+    await lw.evaluate(() => { window.print = () => { window.__th = [...document.querySelectorAll('#print-area table')].map(t => !!t.tHead); }; ui.month = currentPeriod(); });
+    await lw.click('[data-view=report]'); await lw.click('#rep-year'); await lw.click('button:has-text("この年を印刷・PDF")');
+    check('印刷: 表の見出しの行をページごとに繰り返す（thead）', await lw.evaluate(() => (window.__th || []).length > 0 && window.__th.every(Boolean)));
+    const mf = await lw.evaluate(async () => { const m = await (await fetch('manifest.webmanifest')).json(); const ok = await Promise.all(m.icons.map(async i => (await fetch(i.src)).ok)); return { id: m.id, maskable: m.icons.some(i => i.purpose === 'maskable' && i.sizes === '512x512'), png192: m.icons.some(i => i.sizes === '192x192'), ok: ok.every(Boolean) }; });
+    check('ホーム画面のアイコン: 192・512・切り抜き用（maskable）のPNG', mf.id === './' && mf.maskable && mf.png192 && mf.ok, JSON.stringify(mf));
+    check('ダークモードの上部の帯の色', await lw.evaluate(() => document.querySelectorAll('meta[name="theme-color"]').length === 2));
+    await openSettings(lw);
+    check('共有に対応していないブラウザでは「共有」を出さない', await lw.evaluate(() => document.getElementById('share-backup-btn').style.display === (canShareFiles() ? '' : 'none')));
+    check('和暦・重複・印刷・アイコン: JSエラーなし', lw.errors.length === 0, lw.errors.join(' / '));
+    await lw.context().close();
 
     // ── データを失わないための案内 ──
     const ios = await newPage(browser, { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1' });
