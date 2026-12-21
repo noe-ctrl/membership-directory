@@ -869,6 +869,7 @@ const DEFAULT_ACCOUNTS = [{ name: '現金', initial: 0 }, { name: '銀行口座'
 /* ─── 状態 ─────────────────────────────── */
 let pendingEnvelope = null; // 暗号化されたデータ（復号前）
 let dataVersion = 0; // 保存のたびに増える（計算結果の使い回しの判定用）
+let savedRaw = null; // この画面で最後に読み書きした保存内容（暗号化時は暗号文）
 let db = loadDb();
 // 最後に保存できた内容（保存に失敗したとき、画面のデータをここまで戻す。暗号化の解除前は持たない）
 let lastSavedText = pendingEnvelope ? null : JSON.stringify(db);
@@ -890,7 +891,16 @@ const ui = {
 let importState = null;
 
 /* ─── 永続化 ───────────────────────────── */
-function readRaw() { try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); } catch (e) { return null; } }
+function readRaw() {
+  try { savedRaw = localStorage.getItem(STORAGE_KEY); return JSON.parse(savedRaw); } catch (e) { return null; }
+}
+function storageChanged() { return localStorage.getItem(STORAGE_KEY) !== savedRaw; }
+function writeMain(text) {
+  if (storageChanged()) return false;
+  localStorage.setItem(STORAGE_KEY, text);
+  savedRaw = text;
+  return true;
+}
 function isEnvelope(v) { return !!(v && v.enc === 1 && v.salt && v.iv && v.data); }
 function loadDb() {
   const data = readRaw();
@@ -921,7 +931,9 @@ function writeEncrypted(text, storageKey) {
   const key = encKey, salt = encSalt;
   const p = writeChain.then(async () => {
     const env = await encryptJson(text, key, salt);
-    localStorage.setItem(storageKey || STORAGE_KEY, JSON.stringify(env));
+    if (storageChanged()) return false;
+    if (!storageKey) return writeMain(JSON.stringify(env));
+    localStorage.setItem(storageKey, JSON.stringify(env));
     return true;
   }).catch(err => { console.error(err); return false; });
   writeChain = p;
@@ -1073,7 +1085,7 @@ function sanitizeEntry(e) {
     account: String(e.account || ''),
     toAccount: type === 'transfer' ? String(e.toAccount || '') : undefined,
     store: e.store ? String(e.store) : undefined,
-    receiptId: e.receiptId ? safeId(e.receiptId) : undefined,
+    receiptId: type === 'expense' && e.receiptId ? safeId(e.receiptId) : undefined,
     ruleId: e.ruleId ? safeId(e.ruleId) : undefined,
     ruleMonth: /^\d{4}-\d{2}$/.test(String(e.ruleMonth || '')) ? e.ruleMonth : undefined,
     autoPay: e.autoPay ? String(e.autoPay).replace(/[^A-Za-z0-9_:-]/g, '').slice(0, 80) : undefined,
@@ -1101,6 +1113,13 @@ function safeId(v) { const s = String(v == null ? '' : v).replace(/[^A-Za-z0-9_-
 function saveFailed() {
   saveFailed.at = Date.now(); // 直後の「保存しました」などの表示を出さない
   if (lastSavedText) { try { db = normalizeDb(JSON.parse(lastSavedText)); } catch (e) {} }
+  let stale = false;
+  try { stale = storageChanged(); } catch (e) {}
+  if (stale) {
+    clearTimeout(syncTimer);
+    alert('別の画面で家計簿が更新されたため、この操作は保存していません。再読み込みしてからやり直してください。');
+    return;
+  }
   alert('保存できませんでした。ブラウザの保存容量が上限に達している可能性があります。\n直前の操作は取り消しました。JSONバックアップを保存してから、古いデータを整理してください。');
   setTimeout(() => { try { render(); } catch (e) {} }, 0);
 }
@@ -1108,9 +1127,14 @@ function saveDb(noSync) {
   dataVersion++;
   try {
     if (pendingEnvelope) return false; // 復号前の空データで暗号化済みデータを上書きしない
+    if (storageChanged()) { saveFailed(); return false; }
     const text = JSON.stringify(db);
     if (db.settings.encrypt && encKey) writeEncrypted(text).then(ok => { if (ok) lastSavedText = text; else saveFailed(); });
-    else { db.settings.encrypt = false; localStorage.setItem(STORAGE_KEY, text); lastSavedText = text; }
+    else {
+      db.settings.encrypt = false;
+      if (!writeMain(text)) { saveFailed(); return false; }
+      lastSavedText = text;
+    }
     if (!noSync && typeof scheduleSync === 'function') scheduleSync();
     return true;
   } catch (e) {
@@ -1546,8 +1570,19 @@ function saveEntry() {
     db.settings.lastBiz = biz;
     if (db.members.length) db.settings.lastPerson = ui.entryPerson || '';
   }
+  // 単純な追加だけは、他の画面の保存内容を読み直してから追記できる。
+  try {
+    if (storageChanged()) {
+      const raw = localStorage.getItem(STORAGE_KEY), latest = JSON.parse(raw);
+      if (!latest || !Array.isArray(latest.entries) || latest.settings?.pin || db.settings.pin || syncing) { saveFailed(); return; }
+      const next = normalizeDb(latest);
+      if ([e.account, e.toAccount].some(n => n && !next.accounts.some(a => a.name === n))) { saveFailed(); return; }
+      db = next; savedRaw = raw; lastSavedText = JSON.stringify(db);
+      if (e.type !== 'transfer') ensureCategory(e.type, e.category, e.item);
+    }
+  } catch (err) { saveFailed(); return; }
   db.entries.push(e);
-  saveDb();
+  if (!saveDb()) return;
   document.getElementById('in-amount').value = '';
   ui.entryItem = '';
   document.getElementById('in-product').value = '';
@@ -2970,6 +3005,7 @@ function saveEdit(id) {
   const cp = cardOfAutoPay(e.autoPay);
   if (cp && (Math.abs(amount) !== e.amount || newType !== e.type || from !== e.account || to !== e.toAccount)) cp.a.payManual = addYm(cp.a.payManual, cp.ym);
   e.type = newType;
+  if (newType !== 'expense') delete e.receiptId;
   e.date = date;
   e.amount = Math.abs(amount);
   e.memo = document.getElementById('m-e-memo').value.trim();
@@ -3302,7 +3338,11 @@ function buildImportEntries() {
     const product = col(r, 'product'), memo = col(r, 'memo');
     const entry = { date, type, category, item, amount, memo, account: col(r, 'account') };
     if (product && product !== item && type !== 'transfer') entry.product = product;
-    if (type === 'transfer') { const adj = category === '残高調整'; entry.category = adj ? '残高調整' : '振替'; entry.item = ''; entry.toAccount = col(r, 'toAccount') || (adj ? '' : item); }
+    if (type === 'transfer') { const adj = category === '残高調整'; entry.category = adj ? '残高調整' : '振替'; entry.item = ''; entry.toAccount = col(r, 'toAccount'); }
+    if (type === 'transfer' && !isAdjust(entry) && (!entry.account || !entry.toAccount || entry.account === entry.toAccount)) {
+      bad.push({ line: i + 1 + (s.hasHeader ? 1 : 0), reason: '振替元と振替先に異なる口座を指定してください' });
+      return;
+    }
     const store = col(r, 'store'); if (store) entry.store = store;
     const person = col(r, 'person'); if (person && type !== 'transfer') entry.person = person.slice(0, 20);
     const biz = col(r, 'biz'); if (biz && biz !== '家計' && type !== 'transfer') entry.biz = biz.slice(0, 40);
@@ -3311,11 +3351,14 @@ function buildImportEntries() {
   return { entries: out, bad };
 }
 // 登録済みの明細と同じ内容の行を、件数を数えながら重複とみなす関数を返す（同じ日に同じ買い物を2回しても、1件は取り込む）
-function dupCounter() {
-  const left = new Map(); db.entries.forEach(e => { const k = dupKey(e); left.set(k, (left.get(k) || 0) + 1); });
+function dupCounter(entries = db.entries) {
+  const left = new Map(); entries.forEach(e => { const k = dupKey(e); left.set(k, (left.get(k) || 0) + 1); });
   return e => { const k = dupKey(e), n = left.get(k) || 0; if (n > 0) { left.set(k, n - 1); return true; } return false; };
 }
-function dupKey(e) { return [e.date, e.type, e.category, e.item, e.product || '', e.amount, e.memo, e.type === 'transfer' ? (e.account + '>' + e.toAccount) : ''].join('|'); }
+function dupKey(e) {
+  return JSON.stringify([e.date, e.type, e.category, e.item || '', e.product || '', e.amount, e.memo || '',
+    e.account || '', e.toAccount || '', e.store || '', e.person || '', e.biz || '']);
+}
 function renderImportModal() {
   const s = importState; if (!s) return;
   const header = s.hasHeader ? s.rows[0] : (s.rows[0] || []).map((_, i) => (i + 1) + '列目');
@@ -3480,17 +3523,22 @@ function onRestoreFile(input) {
     }
     if (!data || !Array.isArray(data.entries)) { alert('家計簿のバックアップファイルではないようです'); return; }
     const n = data.entries.length;
-    const mode = db.entries.length
-      ? (confirm('バックアップには' + n + '件の明細があります。\n\n「OK」= 現在のデータを置き換える\n「キャンセル」= 現在のデータに追加（重複はスキップ）') ? 'replace' : 'merge')
+    const mode = savedRaw !== null || db.entries.length
+      ? (confirm('置き換えると現在の明細・日記・予定・資産・予算などは失われます。\nバックアップには' + n + '件の明細があります。\n\n「OK」= 現在のデータを置き換える\n「キャンセル」= 現在のデータに追加（重複はスキップ）') ? 'replace' : 'merge')
       : 'replace';
     // 同期の設定と同期済みの記録はこの端末のものを使う（バックアップの古い同期時刻に戻すと、次の同期で復元が取り消されるため）。
     // 復元した内容はこの端末での変更として次の同期で送られ、他の端末にも反映される
     if (mode === 'replace') { const keep = { pin: db.settings.pin, encrypt: db.settings.encrypt, sync: db.settings.sync, ocrMode: db.settings.ocrMode, ocrUrl: db.settings.ocrUrl, ocrKey: db.settings.ocrKey }; db = normalizeDb(data); Object.assign(db.settings, keep); db.settings.encrypt = keep.encrypt && !!encKey; }
     else {
       const inc = normalizeDb(data);
-      const existing = new Set(db.entries.map(dupKey)), ids = new Set(db.entries.map(e => e.id));
+      // 同じIDを先に対応付け、残った明細だけを内容と件数で照合する。
+      const ids = new Set(db.entries.map(e => e.id)), incoming = new Set(inc.entries.map(e => e.id));
+      const isDup = dupCounter(db.entries.filter(e => !incoming.has(e.id)));
       let added = 0;
-      inc.entries.forEach(e => { if (!ids.has(e.id) && !existing.has(dupKey(e))) { db.entries.push(e); ids.add(e.id); added++; } });
+      inc.entries.forEach(e => {
+        if (ids.has(e.id) || isDup(e)) return;
+        db.entries.push(e); ids.add(e.id); added++;
+      });
       inc.categories.expense.forEach(c => { ensureCategory('expense', c.name); c.items.forEach(it => ensureCategory('expense', c.name, it)); });
       inc.categories.income.forEach(c => { ensureCategory('income', c.name); c.items.forEach(it => ensureCategory('income', c.name, it)); });
       inc.accounts.forEach(a => { if (!db.accounts.some(x => x.name === a.name)) db.accounts.push(db.accounts.some(x => x.id === a.id) ? Object.assign({}, a, { id: uid() }) : a); }); // 初期残高・カードの設定ごと
@@ -3509,11 +3557,13 @@ async function wipeAll() {
   if (!confirm('すべてのデータ（明細・分類・予算・定期収支）を削除します。元に戻せません。よろしいですか？')) return;
   if (!confirm('本当に削除しますか？（バックアップは保存済みですか？）')) return;
   await writeChain;
+  if (storageChanged()) { saveFailed(); return; }
   pendingEnvelope = null;
   localStorage.removeItem(STORAGE_KEY);
+  savedRaw = null;
   localStorage.removeItem(SNAP_KEY);
   encKey = null; encSalt = '';
-  db = normalizeDb(null);
+  db = normalizeDb(null); lastSavedText = JSON.stringify(db);
   ui.entryCat = null;
   render(); toast('すべてのデータを削除しました');
 }
@@ -3579,8 +3629,8 @@ function postCardPayments() {
   postCardPayments.sig = sig;
   db.accounts.filter(a => a.card && a.payAccount && a.payFrom).forEach(a => {
     const mine = db.entries.filter(e => !e.autoPay && (e.account === a.name || e.toAccount === a.name));
-    if (!mine.length) return;
     const made = new Map(); db.entries.forEach(e => { if (e.autoPay && String(e.autoPay).startsWith(a.id + ':')) made.set(String(e.autoPay).slice(a.id.length + 1), e); });
+    if (!mine.length && !made.size) return;
     for (let ym = a.payFrom; ym <= today.slice(0, 7); ym = addMonths(ym, 1)) {
       const closeDate = ym + '-' + pad2(Math.min(closingDayFor(a, ym), daysInMonth(ym)));
       const prevYm = addMonths(ym, -1);
@@ -3786,13 +3836,16 @@ function openReceipt() {
   renderReceiptModal();
 }
 // 保存済みのレシートを開き直して、まとめて直す（保存した金額は税込なので内税として開く）
+function receiptVersion(list) {
+  return JSON.stringify(list.map(e => [e.id, entryHash(e)]));
+}
 function openReceiptEdit(rid) {
   const list = db.entries.filter(e => e.receiptId === rid); if (!list.length) return;
   const f = list[0];
   receipt = {
     date: f.date, store: f.store || '', memo: f.memo || '', account: f.account || '', person: f.person || '', biz: f.biz || '',
-    taxMode: 'in', tax: '', total: '', ocrText: '', status: '', editId: rid,
-    lines: list.map(e => { const p = productOf(e); return { category: e.category, item: p === e.item && !e.product ? '' : e.item, product: p, amount: String(e.amount), rate: defaultRate(e.category), rateSet: false }; })
+    taxMode: 'in', tax: '', total: '', ocrText: '', status: '', editId: rid, version: receiptVersion(list),
+    lines: list.map(e => { const p = productOf(e); return { id: e.id, category: e.category, item: p === e.item && !e.product ? '' : e.item, product: p, amount: String(e.amount), rate: defaultRate(e.category), rateSet: false }; })
   };
   renderReceiptModal();
 }
@@ -3831,7 +3884,7 @@ function computeReceipt(r) {
       if (!prev) { out.error = '値引き（マイナス）の行は、値引きされる品目の下に入れてください'; return; }
       prev.amount += a; out.discounts++; return;
     }
-    out.lines.push({ category: l.category || 'その他', item: l.item, product: l.product, amount: a, rate: l.rate === 8 ? 8 : 10 });
+    out.lines.push({ id: l.id, category: l.category || 'その他', item: l.item, product: l.product, amount: a, rate: l.rate === 8 ? 8 : 10 });
   });
   if (out.lines.some(l => l.amount <= 0)) out.error = out.error || '値引きが品目の金額より大きくなっています';
   out.lines.forEach(l => { out.subtotal += l.amount; out.groups[l.rate] += l.amount; });
@@ -3962,13 +4015,18 @@ function saveReceipt() {
   const c = computeReceipt(r);
   if (c.error) { toast(c.error); return; }
   if (!c.lines.length) { toast('金額を入力した品目がありません'); return; }
+  if (r.editId && r.version !== receiptVersion(db.entries.filter(e => e.receiptId === r.editId))) {
+    alert('編集中にレシートが変更されたため保存できません。最新の明細を開き直してください。');
+    return;
+  }
   const receiptId = r.editId || uid();
-  if (r.editId) db.entries = db.entries.filter(e => e.receiptId !== r.editId); // 編集: 古い明細を置き換える
+  if (r.editId) db.entries = db.entries.filter(e => e.receiptId !== r.editId); // 残した行のIDは維持し、同期時に既存の競合判定を使う
   c.lines.forEach(l => {
     ensureCategory('expense', l.category); // 商品名は分類の項目には追加しない（商品名の候補は過去の入力から出す）
-    db.entries.push({ id: uid(), date: r.date, type: 'expense', category: l.category, item: l.item, product: l.product || undefined, amount: l.amount, memo: r.memo, account: r.account, store: r.store || undefined, receiptId, person: r.person || undefined, biz: r.biz || undefined });
+    db.entries.push({ id: l.id || uid(), date: r.date, type: 'expense', category: l.category, item: l.item, product: l.product || undefined, amount: l.amount, memo: r.memo, account: r.account, store: r.store || undefined, receiptId, person: r.person || undefined, biz: r.biz || undefined });
   });
-  saveDb(); closeModal(); receipt = null;
+  if (!saveDb()) return;
+  closeModal(); receipt = null;
   document.getElementById('in-date').value = r.date;
   toast((r.editId ? 'レシートを保存し直しました（' : 'レシートの品目' ) + c.lines.length + '件' + (r.editId ? '）' : 'を保存しました') + '・合計 ' + fmtYen(c.total));
   if (ui.view === 'input') renderInput(); else render();
@@ -4108,7 +4166,7 @@ function parseReceiptText(text) {
       // 「1.280」「1,280」の区切りは3桁区切りとして読む（円に小数はない）
       let amount = parseAmount(m[1].replace(/[.,](?=\d{3}(?:[.,]|$))/g, ''));
       if (amount == null) continue;
-      if (/小計/.test(compact)) continue;
+      if (/小計|消費税|内税|外税|税額|税率|対象/.test(compact) && !/^税込(?:み)?合計/.test(compact)) continue;
       if (totalRe.test(compact)) { if (res.total == null && amount > 0) res.total = amount; continue; }
       // 「2コX単98」「@98×2」のような数量・単価の行は品目にしない（金額は次の行に出る）
       if (/\d+\s*(?:コ|個|点|本|袋)\s*[xX×*＊]\s*(?:単|@)?\s*\d|^@\s*\d+\s*[xX×*＊]|^単\s*\d/.test(compact)) continue;
@@ -4197,7 +4255,7 @@ async function loadSnap() {
 function saveSnap(s) {
   const text = JSON.stringify(s);
   if (db.settings.encrypt && encKey) return writeEncrypted(text, SNAP_KEY);
-  try { localStorage.setItem(SNAP_KEY, text); } catch (e) {}
+  try { if (!storageChanged()) localStorage.setItem(SNAP_KEY, text); } catch (e) {}
 }
 // 日記は明細と同じ仕組みで同期する（type 'diary'・日付ごとに固定のID）。GAS側の変更は不要
 const DIARY_PREFIX = 'diary-';
@@ -4231,6 +4289,11 @@ function scheduleSync() {
   clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(true), 4000);
 }
 function initSync() {
+  window.addEventListener('online', () => {
+    if (!syncConfigured() || !db.settings.sync.auto || pendingEnvelope || storageChanged()) return;
+    if (syncing) syncPending = true;
+    else syncNow(true);
+  });
   if (syncConfigured() && db.settings.sync.auto) syncNow(true);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && syncConfigured() && db.settings.sync.auto && Date.now() - (db.settings.sync.lastSyncAt || 0) > 5 * 60 * 1000) syncNow(true);
@@ -4249,12 +4312,15 @@ function dedupeGenerated() {
 }
 async function syncNow(silent) {
   const c = db.settings.sync;
+  if (pendingEnvelope) return;
   if (!syncConfigured()) { if (!silent) toast('同期用URLと同期キーを設定してください'); return; }
   if (syncing) return;
+  if (storageChanged()) { if (!silent) saveFailed(); return; }
   syncing = true; clearTimeout(syncTimer);
   renderSyncStatus('同期中…');
   try {
     const snap = await loadSnap();
+    if (storageChanged()) return;
     const records = syncRecords();
     const before = new Map(records.map(e => [e.id, entryHash(e)])); // 送信時点の内容（通信中の変更と区別する）
     const changed = records.filter(e => snap.entries[e.id] !== before.get(e.id));
@@ -4267,6 +4333,7 @@ async function syncNow(silent) {
     if (!res.ok) throw new Error('通信エラー (' + res.status + ')');
     const json = await res.json();
     if (!json.ok) throw new Error(json.error || '同期に失敗しました');
+    if (storageChanged()) return;
     const byId = new Map(db.entries.map(e => [e.id, e]));
     // 通信中にこの端末で変えた・足した・消したもの（サーバーの内容で上書きせず、次の同期で送る）
     const nowHash = new Map(syncRecords().map(e => [e.id, entryHash(e)]));

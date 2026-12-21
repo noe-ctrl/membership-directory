@@ -13,9 +13,9 @@ const http = require('http');
 const os = require('os');
 const mock = require('./mock-gas');
 
-let chromium;
-try { ({ chromium } = require('playwright')); }
-catch (e) { try { ({ chromium } = require('/opt/node22/lib/node_modules/playwright')); } catch (e2) { console.error('playwright が見つかりません: npm i -D playwright'); process.exit(2); } }
+let chromium, devices;
+try { ({ chromium, devices } = require('playwright')); }
+catch (e) { try { ({ chromium, devices } = require('/opt/node22/lib/node_modules/playwright')); } catch (e2) { console.error('playwright が見つかりません: npm i -D playwright'); process.exit(2); } }
 
 const ROOT = path.join(__dirname, '..');
 const PORT = 8765, SYNC_PORT = 8766;
@@ -1392,7 +1392,7 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     const broken = await browser.newContext({ viewport: { width: 390, height: 844 }, acceptDownloads: true });
     const bp = await broken.newPage();
     await bp.route('**/index.html', async route => {
-      const res = await route.fetch(); let body = await res.text();
+      const res = await route.fetch(); let body = (await res.text()).replace(/\r\n/g, '\n');
       body = body.replace('/* ════════════════════════════════════════════════════════════\n   家計簿', 'throw new Error("起動テスト用のエラー");\n/* ════════════════════════════════════════════════════════════\n   家計簿');
       await route.fulfill({ response: res, body });
     });
@@ -1429,6 +1429,7 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     check('保存容量が上限に近いと警告', fullTxt.includes('上限に近づいています') && fullNote.includes('保存容量が上限の'), fullTxt + ' | ' + fullNote);
     const rpErr = rp.errors.slice(); await rp.context().close();
 
+    await require('./integrity')({ browser, newPage, check, pixel: devices['Pixel 7'] });
     // ── 各画面がエラーなく描画 ──
     for (const v of ['calendar', 'budget', 'list', 'report']) { await page.click('[data-view=' + v + ']'); await wait(60); }
     await page.click('#rep-year'); await wait(60);
