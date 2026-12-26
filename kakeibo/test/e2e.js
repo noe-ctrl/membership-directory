@@ -518,7 +518,7 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     }));
     await openSettings(evil);
     const [fcE] = await Promise.all([evil.waitForEvent('filechooser'), evil.click('text=JSONバックアップを復元')]);
-    await fcE.setFiles(evilBackup);
+    await fcE.setFiles(evilBackup); await evil.click('#restore-replace');
     await wait(300);
     await evil.click('[data-view=report]');
     await evil.selectOption('#report-body select', { index: 1 }); await wait(100);
@@ -785,7 +785,7 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     await ra.evaluate(() => syncNow(true)); await wait(500);
     await openSettings(ra);
     const [fcRb] = await Promise.all([ra.waitForEvent('filechooser'), ra.click('text=JSONバックアップを復元')]);
-    await fcRb.setFiles(bkPath); await wait(300);
+    await fcRb.setFiles(bkPath); await ra.click('#restore-replace'); await wait(300);
     const rs1 = await ra.evaluate(() => ({ has: db.entries.some(e => e.id === 'r2'), url: db.settings.sync.url }));
     await ra.evaluate(() => syncNow(true)); await wait(500);
     await rb.evaluate(() => syncNow(true)); await wait(500);
@@ -795,9 +795,9 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     // 「追加」の復元で同じ明細を二重にしない・口座の設定を持ってくる
     const bk2 = path.join(TMP, 'merge-bk.json');
     fs.writeFileSync(bk2, await ra.evaluate(() => JSON.stringify(Object.assign({}, db, { accounts: db.accounts.concat([{ id: 'acX', name: '旅行用カード', initial: 5000, card: true, closingDay: 20, payDay: 27, payOffset: 1, payAccount: '銀行口座', payFrom: todayStr().slice(0, 7) }]) }))));
-    await ra.evaluate(() => { db.entries.find(e => e.id === 'r1').amount = 999; saveDb(true); window.confirm = m => !/置き換える/.test(m); });
+    await ra.evaluate(() => { db.entries.find(e => e.id === 'r1').amount = 999; saveDb(true); });
     const [fcM] = await Promise.all([ra.waitForEvent('filechooser'), ra.click('text=JSONバックアップを復元')]);
-    await fcM.setFiles(bk2); await wait(300);
+    await fcM.setFiles(bk2); await ra.click('#restore-merge'); await wait(300);
     const mg = await ra.evaluate(() => ({ r1: db.entries.filter(e => e.id === 'r1').map(e => e.amount), acc: db.accounts.find(a => a.name === '旅行用カード') }));
     check('追加の復元: 同じIDの明細を二重にしない', mg.r1.length === 1 && mg.r1[0] === 999, JSON.stringify(mg.r1));
     check('追加の復元: 口座の初期残高・カードの設定も持ってくる', mg.acc && mg.acc.initial === 5000 && mg.acc.card && mg.acc.closingDay === 20, JSON.stringify(mg.acc));
@@ -1407,7 +1407,7 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     const rp = await newPage(browser);
     await openSettings(rp);
     const [fcRes] = await Promise.all([rp.waitForEvent('filechooser'), rp.click('text=JSONバックアップを復元')]);
-    await fcRes.setFiles(rescuePath); await wait(300);
+    await fcRes.setFiles(rescuePath); await rp.click('#restore-replace'); await wait(300);
     check('救出したファイルを復元できる', await rp.evaluate(() => db.entries.some(e => e.memo === '救出テスト')));
     check('正常に起動したときは救出画面を出さない', !(await rp.$('#rescue')));
     // 暗号化された端末の救出ファイルは暗証番号で復号して復元
@@ -1416,7 +1416,7 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     fs.writeFileSync(encPath, JSON.stringify(env));
     await rp.evaluate(() => { window.prompt = () => '2468'; });
     const [fcEnc] = await Promise.all([rp.waitForEvent('filechooser'), rp.click('text=JSONバックアップを復元')]);
-    await fcEnc.setFiles(encPath); await wait(1500);
+    await fcEnc.setFiles(encPath); await rp.click('#restore-replace'); await wait(1500);
     check('暗号化された救出ファイルを暗証番号で復元', await rp.evaluate(() => db.entries.some(e => e.memo === '暗号化救出')));
     // 保存容量の表示と、上限に近いときの警告
     await openSettings(rp);
@@ -1428,6 +1428,87 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     await rp.evaluate(() => localStorage.removeItem('kakeibo.testfill'));
     check('保存容量が上限に近いと警告', fullTxt.includes('上限に近づいています') && fullNote.includes('保存容量が上限の'), fullTxt + ' | ' + fullNote);
     const rpErr = rp.errors.slice(); await rp.context().close();
+
+    // 口座名変更で入力中の支払方法も更新し、削除した口座への定期振替は止める
+    const ledgerAcctPage = await newPage(browser, devices['Pixel 7']);
+    const ledgerRename = await ledgerAcctPage.evaluate(() => {
+      const cash = db.accounts.find(a => a.name === '現金');
+      const amount = document.getElementById('in-amount');
+      amount.value = '100'; saveEntry();
+      amount.value = '200';
+      showView('settings'); openAccount(cash.id);
+      document.getElementById('m-a-name').value = '財布';
+      saveAccount(cash.id);
+      const remembered = db.settings.lastAccount.expense;
+      showView('input');
+      const selected = document.getElementById('in-account').value;
+      saveEntry();
+      return { remembered, selected, balance: accountBalance('財布') };
+    });
+    check('口座変更: 入力中の支払方法・前回の口座が改名に追随し残高に反映', ledgerRename.remembered === '財布' && ledgerRename.selected === '財布' && ledgerRename.balance === -300, JSON.stringify(ledgerRename));
+    await ledgerAcctPage.reload();
+    await ledgerAcctPage.waitForSelector('#view-input.active');
+    check('口座変更: 再起動で旧名の口座が復活しない', await ledgerAcctPage.evaluate(() => !accountNames().includes('現金') && accountBalance('財布') === -300));
+    const ledgerDel = await ledgerAcctPage.evaluate(() => {
+      const ym = todayStr().slice(0, 7);
+      db.recurring = ['財布', '銀行口座'].map((account, i) => sanitizeRule({ id:'transfer'+i, type:'transfer', amount:i ? 123 : 456, account, toAccount:i ? '財布' : '銀行口座', startMonth:ym, day:1 }));
+      saveDb(true); setEntryType('transfer');
+      document.getElementById('in-from').value = '財布';
+      document.getElementById('in-to').value = '銀行口座';
+      document.getElementById('in-amount').value = '700';
+      showView('settings');
+      deleteAccount(db.accounts.find(a => a.name === '財布').id);
+      postRecurring();
+      const paused = db.recurring.every(r => r.enabled === false);
+      db.recurring.forEach(r => { r.enabled = true; }); // 旧版で片側だけになった定期振替
+      postRecurring();
+      const balance = accountBalance('銀行口座'), added = db.entries.filter(e => e.ruleId).length;
+      showView('input'); saveEntry();
+      return { paused, balance, added, from: document.getElementById('in-from').value, total: db.entries.length };
+    });
+    check('口座削除: 振替元・振替先を失った定期振替は停止し残った口座の残高を動かさない', ledgerDel.paused && ledgerDel.balance === 0 && !ledgerDel.added, JSON.stringify(ledgerDel));
+    check('口座削除: 入力途中の振替元が消えたら再選択するまで保存しない', !ledgerDel.from && ledgerDel.total === 2, JSON.stringify(ledgerDel));
+    await ledgerAcctPage.context().close();
+
+    // CSV の再取り込み、レシートの税率・金額の消し忘れ
+    {
+      const phone = await newPage(browser, devices['Pixel 7']);
+      const repeated = await phone.evaluate(() => {
+        const rows = parseCsv('日付,収支,分類,項目,商品名,金額\n2026/01/01,支出,食費,外食,外食,1500');
+        const state = { rows, hasHeader: true, map: guessColumns(rows[0]), typeMode: 'column', skipDup: true };
+        importState = state;
+        const entry = buildImportEntries().entries[0];
+        db.entries.push({ ...entry, id: uid(), product: '外食' });
+        runImport();
+        const count = db.entries.length;
+        delete db.entries[0].product; // 旧版で取り込んだデータ
+        importState = state;
+        runImport();
+        return { product: entry.product, count, legacyCount: db.entries.length };
+      });
+      check('CSV: 項目と同名の商品も保持し、旧版の取り込みを含め二重登録しない', repeated.product === '外食' && repeated.count === 1 && repeated.legacyCount === 1, JSON.stringify(repeated));
+      await phone.click('[data-view=input]');
+      await phone.click('#receipt-top-btn');
+      await phone.selectOption('#rc-lines .rc-cat', '日用品');
+      await phone.fill('#rc-amt-0', '1000');
+      await phone.click('#rc-tax-out');
+      check('レシート: 内税で日用品を選び外税へ切り替えると10%で計算', await text(phone, '#rc-sum') === '¥1,100');
+      await phone.click('.rc-rate');
+      await phone.click('#rc-tax-in');
+      await phone.click('#rc-tax-out');
+      check('レシート: 手で指定した税率は内税と外税を切り替えても保持', await text(phone, '#rc-sum') === '¥1,080');
+      await phone.click('button:has-text("＋ 行を追加")');
+      await phone.fill('#rc-amt-1', '200');
+      await phone.click('button:has-text("まとめて保存する")');
+      await phone.evaluate(() => openReceiptEdit(db.entries.find(e => e.receiptId).receiptId));
+      await phone.fill('#rc-amt-1', '');
+      await phone.click('button:has-text("レシートを保存し直す")');
+      check('レシート: まとめて編集で金額を消しても明細を削除しない', await phone.isVisible('#rc-lines') && (await text(phone, '#rc-calc')).includes('2行目') && await phone.evaluate(() => db.entries.filter(e => e.receiptId).length === 2));
+      await phone.click('#rc-lines .rc-line:nth-child(2) button[title="この行を削除"]');
+      await phone.click('button:has-text("レシートを保存し直す")');
+      check('レシート: 明示的に削除した行だけ取り除ける', await phone.evaluate(() => db.entries.filter(e => e.receiptId).map(e => e.amount).join() === '1080') && !phone.errors.length, phone.errors.join(' / '));
+      await phone.context().close();
+    }
 
     await require('./integrity')({ browser, newPage, check, pixel: devices['Pixel 7'] });
     // ── 各画面がエラーなく描画 ──
