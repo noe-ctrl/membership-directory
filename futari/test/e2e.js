@@ -802,9 +802,9 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     rgas.server.close();
 
     // ── 同期の記録の短縮・自動入力のID・口座の合わせ方・締め日の変更・暗号化で記録を残す ──
-    const sgas = await mock.start(8770);
+    const sgas = await mock.start(8787);
     const sa = await newPage(browser), sb = await newPage(browser);
-    const setSync2 = pg => pg.evaluate(() => { db.settings.sync = { url: 'http://127.0.0.1:8770/exec', key: 'testkey', auto: false, lastSyncAt: 0, lastResult: '', serverVersion: 0 }; saveDb(true); });
+    const setSync2 = pg => pg.evaluate(() => { db.settings.sync = { url: 'http://127.0.0.1:8787/exec', key: 'testkey', auto: false, lastSyncAt: 0, lastResult: '', serverVersion: 0 }; saveDb(true); });
     await setSync2(sa); await setSync2(sb);
     await sa.evaluate(() => { for (let i = 0; i < 5; i++) db.entries.push({ id: 's' + i, date: todayStr(), type: 'expense', category: '食費', item: '', amount: 100 + i, memo: '記録' + i, account: '現金' }); saveDb(true); });
     await sa.evaluate(() => syncNow(true)); await wait(400);
@@ -948,9 +948,9 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     check('バックアップを取っても端末の設定はそのまま', await mdX.evaluate(() => db.settings.sync.key === 'secret-sync-key' && !!db.settings.pin));
     await mdX.evaluate(() => { db.settings.pin = null; db.settings.sync = { url: '', key: '', auto: true, lastSyncAt: 0, lastResult: '', serverVersion: 0 }; db.settings.ocrKey = ''; saveDb(true); });
     // 大きなデータの同期（1セル5万文字の上限）でシートを空にしない
-    const bgasX = await mock.start(8771);
+    const bgasX = await mock.start(8788);
     const gaX = await newPage(browser), gbX = await newPage(browser);
-    const setSync3X = pg => pg.evaluate(() => { db.settings.sync = { url: 'http://127.0.0.1:8771/exec', key: 'testkey', auto: false, lastSyncAt: 0, lastResult: '', serverVersion: 0 }; saveDb(true); });
+    const setSync3X = pg => pg.evaluate(() => { db.settings.sync = { url: 'http://127.0.0.1:8788/exec', key: 'testkey', auto: false, lastSyncAt: 0, lastResult: '', serverVersion: 0 }; saveDb(true); });
     await setSync3X(gaX); await setSync3X(gbX);
     await gaX.evaluate(() => {
       for (let i = 0; i < 160; i++) db.favorites.push({ id: 'fav' + i, name: 'お気に入り' + i, type: 'expense', category: '食費', item: '', amount: 100 + i, memo: 'メモ'.repeat(200), account: '' });

@@ -664,10 +664,10 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     check('資産・負債: 純資産 = 口座 + 資産 - 負債', nw.asset === 520000 && nw.debt === 200000 && nw.net === nw.acct + 320000 && ac.includes('純資産') && ac.includes(fmtYenT(nw.net)), JSON.stringify(nw) + ' ' + ac);
     // 価値を記録し直す（前回との差を表示）、記録の削除
     await yp.click('#asset-card .acct-row:has-text("つみたてNISA")'); await yp.waitForSelector('#m-as-value');
-    await yp.fill('#m-as-date', thisYear + '-01-01'); await yp.fill('#m-as-value', '480000'); await yp.click('#modal-box button:has-text("保存する")'); await wait(80);
+    await yp.fill('#m-as-date', (Number(thisYear) - 1) + '-12-31'); await yp.fill('#m-as-value', '480000'); await yp.click('#modal-box button:has-text("保存する")'); await wait(80);
     const nisa = await yp.evaluate(() => db.assets.find(a => a.name === 'つみたてNISA'));
     check('資産・負債: 日付ごとに記録が残る', nisa.values.length === 2 && nisa.values[0].v === 480000 && nisa.values[1].v === 520000 && (await text(yp, '#asset-card')).includes('+¥40,000'), JSON.stringify(nisa.values));
-    check('資産・負債: 過去の時点の価値', await yp.evaluate(y => assetValue(db.assets.find(a => a.name === 'つみたてNISA'), y + '-01-15') === 480000 && assetValue(db.assets.find(a => a.name === 'つみたてNISA'), (Number(y) - 1) + '-12-31') === 0, thisYear));
+    check('資産・負債: 過去の時点の価値', await yp.evaluate(y => assetValue(db.assets.find(a => a.name === 'つみたてNISA'), (Number(y) - 1) + '-12-31') === 480000 && assetValue(db.assets.find(a => a.name === 'つみたてNISA'), (Number(y) - 1) + '-12-30') === 0, thisYear));
     await yp.click('#asset-card .acct-row:has-text("つみたてNISA")'); await yp.waitForSelector('#m-as-value');
     await yp.click('#modal-box tr:has-text("480,000") button'); await wait(80);
     check('資産・負債: 記録を削除', await yp.evaluate(() => db.assets.find(a => a.name === 'つみたてNISA').values.length === 1));
