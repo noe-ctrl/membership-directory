@@ -673,7 +673,8 @@ const text = async (page, sel) => ((await page.textContent(sel)) || '').replace(
     check('資産・負債: 記録を削除', await yp.evaluate(() => db.assets.find(a => a.name === 'つみたてNISA').values.length === 1));
     await yp.click('.modal-close');
     await yp.click('#asset-card button:has-text("推移")'); await yp.waitForSelector('#modal-box .table');
-    check('資産・負債: 純資産の推移', (await text(yp, '#modal-box')).includes('純資産') && (await text(yp, '#modal-box')).includes(fmtYenT(nw.net)), (await text(yp, '#modal-box')).slice(0, 200));
+    const nwEnd = await yp.evaluate(() => netWorth(periodRange(currentPeriod())[1]).net); // 推移は月末時点（年の初めは、先の月の明細を含まない）
+    check('資産・負債: 純資産の推移', (await text(yp, '#modal-box')).includes('純資産') && (await text(yp, '#modal-box')).includes(fmtYenT(nwEnd)), (await text(yp, '#modal-box')).slice(0, 200));
     check('資産・負債: 純資産の推移のグラフ', (await yp.$$('#nw-chart rect')).length > 0 && (await text(yp, '#modal-box')).includes('12か月で'));
     await yp.click('.modal-close');
     // 予定: カレンダーで追加 → 入力画面に今日・明日の予定

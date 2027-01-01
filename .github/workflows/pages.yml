@@ -25,6 +25,8 @@ jobs:
       - run: npm init -y >/dev/null && npm i --no-save playwright@1.56.1
       - run: npx playwright install --with-deps chromium
       - run: node kakeibo/test/e2e.js
+      - run: node futari/test/couple.js
+      - run: node futari/test/e2e.js
   deploy:
     needs: test
     runs-on: ubuntu-24.04 # Playwright 1.56 は ubuntu-latest（26.04）に未対応
